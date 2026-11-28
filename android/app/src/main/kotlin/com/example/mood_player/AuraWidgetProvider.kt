@@ -40,7 +40,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
             for (id in ids) render(context, mgr, id)
         }
 
-        private fun mediaPending(context: Context, keyCode: Int): PendingIntent {
+        internal fun mediaPending(context: Context, keyCode: Int): PendingIntent {
             val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                 component = ComponentName(
                     context, "com.ryanheise.audioservice.MediaButtonReceiver"

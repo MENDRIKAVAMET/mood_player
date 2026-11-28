@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/equalizer_settings.dart';
 import '../../models/track.dart';
 import '../../providers/providers.dart';
+import '../../services/ghost_bubble_service.dart';
 import '../../services/import_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/mood_colors.dart';
@@ -248,6 +249,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             .setGhostEnabled(value),
                       ),
                     ),
+                    const SizedBox(height: AppTheme.spacingS),
+
+                    // Bulle flottante (fantôme par-dessus les autres apps)
+                    const _BubbleTile(),
                     const SizedBox(height: AppTheme.spacingS),
 
                     // Volume uniforme
@@ -888,6 +893,115 @@ class _SectionTitle extends StatelessWidget {
 
 /// Carte de réglage : pastille d'icône, titre, description, contrôle à
 /// droite (interrupteur, flèche...) et zone optionnelle en bas.
+/// Interrupteur de la bulle flottante. L'état vient d'Android : la bulle peut
+/// être retirée depuis la bulle elle-même (croix, ou glissée sur la corbeille),
+/// donc on relit l'état à chaque retour dans l'app.
+class _BubbleTile extends StatefulWidget {
+  const _BubbleTile();
+
+  @override
+  State<_BubbleTile> createState() => _BubbleTileState();
+}
+
+class _BubbleTileState extends State<_BubbleTile>
+    with WidgetsBindingObserver {
+  bool _on = false;
+  bool _waitingPermission = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _afterReturn();
+  }
+
+  Future<void> _afterReturn() async {
+    // Retour de l'écran d'autorisation : on active la bulle si elle vient
+    // d'être accordée.
+    if (_waitingPermission) {
+      _waitingPermission = false;
+      final s = await GhostBubbleService.status();
+      if (s.permission) await GhostBubbleService.start();
+    }
+    await _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final s = await GhostBubbleService.status();
+    if (!mounted) return;
+    setState(() => _on = s.enabled && s.permission);
+  }
+
+  Future<void> _toggle(bool value) async {
+    if (!value) {
+      await GhostBubbleService.stop();
+      if (mounted) setState(() => _on = false);
+      return;
+    }
+    final s = await GhostBubbleService.status();
+    if (!s.permission) {
+      if (!mounted) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.backgroundSecondary,
+          title: Text('Autorisation requise', style: AppTheme.titleMedium),
+          content: Text(
+            'Pour afficher la bulle par-dessus les autres apps, Android '
+            'demande l\'autorisation « Afficher par-dessus les autres '
+            'applications ». Active-la pour Aura, puis reviens ici.',
+            style: AppTheme.bodyMedium,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Ouvrir les réglages'),
+            ),
+          ],
+        ),
+      );
+      if (go == true) {
+        _waitingPermission = true;
+        await GhostBubbleService.requestPermission();
+      }
+      return;
+    }
+    final ok = await GhostBubbleService.start();
+    if (mounted) setState(() => _on = ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingTile(
+      icon: Icons.bubble_chart_rounded,
+      title: 'Bulle flottante',
+      subtitle: 'Garde le fantôme à l\'écran, même hors de l\'app. Touche-le '
+          'pour précédent, pause et suivant ; glisse-le sur la croix en bas '
+          'pour le retirer.',
+      trailing: Switch(
+        value: _on,
+        activeThumbColor: AppTheme.accentPrimary,
+        onChanged: _toggle,
+      ),
+    );
+  }
+}
+
 class _SettingTile extends StatelessWidget {
   final IconData icon;
   final String title;

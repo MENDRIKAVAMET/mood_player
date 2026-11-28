@@ -10,6 +10,7 @@ import '../../providers/auto_backup_provider.dart';
 import '../../providers/google_backup_provider.dart';
 import '../../providers/providers.dart';
 import '../../services/audio_handler.dart';
+import '../../services/ghost_bubble_service.dart';
 import '../../services/home_widget_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -57,6 +58,9 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Relance la bulle flottante si elle était activée (ex. après un
+    // redémarrage du téléphone).
+    GhostBubbleService.restore();
     // The notification's own "like" button persists straight to storage
     // (it has no access to Riverpod), so mirror that change into the
     // track list/player state here - this is the one widget that's

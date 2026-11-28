@@ -44,6 +44,11 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage"/>
 
+    <!-- Bulle flottante : fantôme affiché par-dessus les autres apps, avec
+         un service au premier plan pour qu'Android ne le coupe pas. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+
     <!-- Mise à jour depuis GitHub : installer l'APK téléchargé. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
@@ -98,6 +103,16 @@
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
+        </service>
+
+        <!-- Bulle flottante (GhostBubbleService) -->
+        <service
+            android:name=".GhostBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Bulle flottante de commande de lecture, affichée par-dessus les autres applications" />
         </service>
 
         <!-- flutter_local_notifications : rappels d'écoute programmés -->

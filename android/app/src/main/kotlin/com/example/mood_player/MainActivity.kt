@@ -38,6 +38,7 @@ class MainActivity : AudioServiceFragmentActivity() {
     private val updaterChannelName = "com.example.mood_player/updater"
     private val backupFolderChannelName = "com.example.mood_player/backup_folder"
     private val widgetChannelName = "com.example.mood_player/widget"
+    private val bubbleChannelName = "com.example.mood_player/bubble"
 
     // Renommage en attente de l'autorisation de l'utilisateur (Android 10+).
     private val requestWriteAccess = 4711
@@ -214,10 +215,60 @@ class MainActivity : AudioServiceFragmentActivity() {
                                 File(filesDir, AuraWidgetProvider.GHOST_FILE).writeBytes(it)
                             }
                             AuraWidgetProvider.refreshAll(applicationContext)
+                            GhostBubbleService.refresh()
                             result.success(true)
                         } catch (e: Exception) {
                             result.error("WIDGET", e.message, null)
                         }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Bulle flottante (fantôme par-dessus les autres apps) : voir
+        // GhostBubbleService. Nécessite l'autorisation « Afficher par-dessus
+        // les autres applications ».
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, bubbleChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "status" -> result.success(
+                        mapOf(
+                            "permission" to GhostBubbleService.canDraw(this),
+                            "enabled" to GhostBubbleService.isEnabled(this)
+                        )
+                    )
+                    "requestPermission" -> {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("SETTINGS", e.message, null)
+                        }
+                    }
+                    "start" -> {
+                        if (!GhostBubbleService.canDraw(this)) {
+                            result.error("PERMISSION", "Autorisation d'affichage manquante", null)
+                        } else {
+                            GhostBubbleService.start(applicationContext)
+                            result.success(true)
+                        }
+                    }
+                    "stop" -> {
+                        GhostBubbleService.stop(applicationContext)
+                        result.success(true)
+                    }
+                    // Au lancement : relance la bulle si elle était activée
+                    // (après un redémarrage du téléphone, par exemple).
+                    "restore" -> {
+                        if (GhostBubbleService.isEnabled(this) && GhostBubbleService.canDraw(this)) {
+                            GhostBubbleService.start(applicationContext)
+                        }
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
