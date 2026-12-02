@@ -43,6 +43,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   PlayerRepeatMode _repeatMode = PlayerRepeatMode.off;
   bool _shuffleMode = false;
 
+  /// Incrémenté à chaque tap sur le coeur : sert de clé à la petite animation
+  /// de "pop", pour qu'elle ne se rejoue que sur un tap (et pas quand on
+  /// arrive sur un morceau déjà aimé).
+  int _likeTapCount = 0;
+
   /// The track actually shown on screen. Starts as the track the user
   /// tapped, then follows whatever the audio handler is really playing
   /// (updated in build() below) so title/artist/cover stay in sync when
@@ -482,7 +487,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 if (ref.watch(profileProvider.select((p) => p.ghostEnabled)))
                   Positioned(
                     right: AppTheme.spacingL,
-                    top: MediaQuery.of(context).padding.top + 96,
+                    top: MediaQuery.of(context).padding.top + 150,
                     child: IgnorePointer(
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 220),
@@ -522,8 +527,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                               padding: const EdgeInsets.only(bottom: AppTheme.spacingL),
                               child: Column(
                                 children: [
-                                  _buildLikeButton(moodColors),
-                                  const SizedBox(height: AppTheme.spacingL),
+                                  _buildMoodLikeRow(moodColors),
+                                  const SizedBox(height: AppTheme.spacingS),
                                   // La position change ~5 fois par seconde : seule la
                                   // barre de progression doit se reconstruire, pas tout
                                   // l'écran (swipes, pochette, boutons).
@@ -537,9 +542,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                                   ),
                                   const SizedBox(height: AppTheme.spacingL),
                                   _buildControls(moodColors, isPlaying),
-                                  const SizedBox(height: AppTheme.spacingXL),
-                                  if (_displayTrack.isClassified)
-                                    _buildMoodInfoCard(moodColors),
+                                  const SizedBox(height: AppTheme.spacingS),
                                 ],
                               ),
                             ),
@@ -558,55 +561,72 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
-  /// Titre et artiste, toujours affichés. Le bouton retour à gauche et le
-  /// bouton options à droite s'effacent avec le reste des contrôles - le
-  /// texte central reste parfaitement en place puisque les deux côtés du
-  /// [Row] gardent la même largeur, visibles ou non.
+  /// Haut de l'écran : une rangée de boutons (retour à gauche, actions à
+  /// droite) qui s'efface avec les contrôles, puis le titre et l'artiste,
+  /// toujours affichés. Les boutons gardent leur place une fois masqués,
+  /// donc le texte ne bouge jamais.
   Widget _buildTopBar(MoodColors moodColors) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.spacingS,
-        vertical: AppTheme.spacingM,
+      padding: const EdgeInsets.fromLTRB(
+        AppTheme.spacingM,
+        AppTheme.spacingS,
+        AppTheme.spacingM,
+        AppTheme.spacingS,
       ),
-      child: Row(
+      child: Column(
         children: [
           AnimatedOpacity(
             duration: const Duration(milliseconds: 220),
             opacity: _controlsVisible ? 1 : 0,
             child: IgnorePointer(
               ignoring: !_controlsVisible,
-              child: GestureDetector(
-                onTap: () => _animatedPop(),
-                child: const SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 26,
-                    color: AppTheme.textPrimary,
+              child: Row(
+                children: [
+                  _glassCircleButton(
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    iconSize: 28,
+                    onTap: () => _animatedPop(),
                   ),
-                ),
+                  const Spacer(),
+                  _buildActionsPill(),
+                ],
               ),
             ),
           ),
-          Expanded(
+          const SizedBox(height: AppTheme.spacingS),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingM),
             child: Column(
               children: [
                 Text(
                   _displayTrack.title,
-                  style: AppTheme.titleLarge.copyWith(
+                  style: AppTheme.headlineLarge.copyWith(
+                    fontSize: 22,
+                    height: 1.2,
                     color: AppTheme.textPrimary,
-                    fontWeight: FontWeight.w700,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 12,
+                      ),
+                    ],
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppTheme.spacingXS),
                 Text(
                   _displayTrack.artist,
-                  style: AppTheme.bodyMedium.copyWith(
+                  style: AppTheme.bodyLarge.copyWith(
                     color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w500,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 10,
+                      ),
+                    ],
                   ),
                   textAlign: TextAlign.center,
                   maxLines: 1,
@@ -615,67 +635,76 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               ],
             ),
           ),
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 220),
-            opacity: _controlsVisible ? 1 : 0,
-            child: IgnorePointer(
-              ignoring: !_controlsVisible,
-              child: GestureDetector(
-                onTap: _shareCurrentTrack,
-                child: const SizedBox(
-                  width: 44,
-                  height: 48,
-                  child: Icon(
-                    Icons.share_rounded,
-                    size: 22,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 220),
-            opacity: _controlsVisible ? 1 : 0,
-            child: IgnorePointer(
-              ignoring: !_controlsVisible,
-              child: GestureDetector(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const EqualizerScreen()),
-                ),
-                child: const SizedBox(
-                  width: 44,
-                  height: 48,
-                  child: Icon(
-                    Icons.equalizer_rounded,
-                    size: 22,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 220),
-            opacity: _controlsVisible ? 1 : 0,
-            child: IgnorePointer(
-              ignoring: !_controlsVisible,
-              child: GestureDetector(
-                onTap: () => _showOptionsSheet(),
-                child: const SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Icon(
-                    Icons.more_vert_rounded,
-                    size: 22,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
+      ),
+    );
+  }
+
+  /// Fond commun des boutons "verre" posés sur la pochette : voile sombre
+  /// translucide + fin liseré clair. Volontairement sans flou (BackdropFilter)
+  /// : le contenu glisse pendant les swipes et un flou y laisserait des
+  /// artefacts (voir TrackArtworkFitBlur).
+  BoxDecoration _glassDecoration({bool circle = false}) {
+    return BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.30),
+      shape: circle ? BoxShape.circle : BoxShape.rectangle,
+      borderRadius: circle ? null : BorderRadius.circular(AppTheme.radiusFull),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.12),
+        width: 1,
+      ),
+    );
+  }
+
+  Widget _glassCircleButton({
+    required IconData icon,
+    required VoidCallback onTap,
+    double iconSize = 22,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        alignment: Alignment.center,
+        decoration: _glassDecoration(circle: true),
+        child: Icon(icon, size: iconSize, color: AppTheme.textPrimary),
+      ),
+    );
+  }
+
+  /// Partager, égaliseur et options regroupés dans une seule pastille.
+  Widget _buildActionsPill() {
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXS),
+      decoration: _glassDecoration(),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _pillAction(Icons.share_rounded, _shareCurrentTrack),
+          _pillAction(
+            Icons.equalizer_rounded,
+            () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const EqualizerScreen()),
+            ),
+          ),
+          _pillAction(Icons.more_vert_rounded, _showOptionsSheet),
+        ],
+      ),
+    );
+  }
+
+  Widget _pillAction(IconData icon, VoidCallback onTap) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        width: 40,
+        height: 44,
+        child: Icon(icon, size: 21, color: AppTheme.textPrimary),
       ),
     );
   }
@@ -721,24 +750,71 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
+  /// Rangée au-dessus de la barre de progression : l'ambiance du morceau
+  /// (pastille compacte, un tap ouvre l'édition) à gauche, le coeur à droite.
+  Widget _buildMoodLikeRow(MoodColors moodColors) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.spacingXL + AppTheme.spacingS,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _displayTrack.isClassified
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildMoodChip(moodColors),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(width: AppTheme.spacingM),
+          _buildLikeButton(moodColors),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLikeButton(MoodColors moodColors) {
-    // Icône inchangée (26px) mais zone tactile de 44x44 centrée dessus, et
-    // un petit retour haptique au like/unlike.
+    final liked = _displayTrack.isLiked;
+    // Zone tactile de 48x48 (le cercle visible), retour haptique au tap et
+    // petit effet de rebond sur le coeur.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         HapticFeedback.mediumImpact();
         ref.read(trackProvider.notifier).toggleLike(_displayTrack);
-        setState(() {});
+        setState(() => _likeTapCount++);
       },
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(_likeTapCount),
+        tween: Tween<double>(
+          begin: _likeTapCount == 0 ? 1.0 : 0.7,
+          end: 1.0,
+        ),
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.elasticOut,
+        builder: (context, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: AnimatedContainer(
+          duration: AppTheme.animNormal,
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: liked
+                ? moodColors.primary.withValues(alpha: 0.18)
+                : Colors.black.withValues(alpha: 0.30),
+            border: Border.all(
+              color: liked
+                  ? moodColors.primary.withValues(alpha: 0.55)
+                  : Colors.white.withValues(alpha: 0.12),
+              width: 1,
+            ),
+          ),
           child: Icon(
-            _displayTrack.isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: _displayTrack.isLiked ? moodColors.primary : AppTheme.textPrimary,
-            size: 26,
+            liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: liked ? moodColors.primary : AppTheme.textPrimary,
+            size: 24,
           ),
         ),
       ),
@@ -908,7 +984,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           child: Icon(
             icon,
             size: size,
-            color: AppTheme.textSecondary,
+            color: AppTheme.textPrimary,
           ),
         ),
       ),
@@ -1023,12 +1099,29 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       child: SizedBox(
         width: 48,
         height: 48,
-        child: Center(
-          child: Icon(
-            icon,
-            size: 24,
-            color: active ? moodColors.primary : AppTheme.textSecondary,
-          ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 24,
+              color: active ? moodColors.primary : AppTheme.textSecondary,
+            ),
+            // Petit point sous l'icône : l'état actif se voit même quand
+            // la couleur de l'ambiance est proche de celle de la pochette.
+            Positioned(
+              bottom: 5,
+              child: AnimatedContainer(
+                duration: AppTheme.animFast,
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active ? moodColors.primary : Colors.transparent,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1062,115 +1155,121 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
-  Widget _buildMoodInfoCard(MoodColors moodColors) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppTheme.radiusL),
+  /// Pastille compacte de l'ambiance : image ronde, nom, ambiance
+  /// secondaire et confiance. Un tap ouvre la feuille d'édition.
+  Widget _buildMoodChip(MoodColors moodColors) {
+    final mood = _displayTrack.mood;
+    final secondary = _displayTrack.effectiveSecondaryMood;
+    final secondaryColor = MoodColors.forMood(secondary).primary;
+    final confidence = _displayTrack.moodConfidence;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => showMoodEditSheet(context, ref, _displayTrack),
       child: Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppTheme.spacingXXL),
-      padding: const EdgeInsets.all(AppTheme.spacingL),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            moodColors.primary.withValues(alpha: 0.15),
-            moodColors.primary.withValues(alpha: 0.05),
-          ],
+        padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            moodColors.primary.withValues(alpha: 0.16),
+            Colors.black.withValues(alpha: 0.35),
+          ),
+          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+          border: Border.all(
+            color: moodColors.primary.withValues(alpha: 0.35),
+            width: 1,
+          ),
         ),
-        borderRadius: BorderRadius.circular(AppTheme.radiusL),
-        border: Border.all(
-          color: moodColors.primary.withValues(alpha: 0.2),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          // Image de l'ambiance, la même que sur sa carte dans « Ambiances »
-          // (photo, animé ou image importée selon le choix de l'utilisateur).
-          // L'icône ne sert plus que de secours : pas d'ambiance, ou
-          // ambiance sans image.
-          Container(
-            width: 56,
-            height: 56,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: moodColors.primary.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(AppTheme.radiusM),
-              border: Border.all(
-                color: moodColors.primary.withValues(alpha: 0.35),
-                width: 1,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Même image que sur la carte de « Ambiances » (photo, animé ou
+            // image importée) ; l'icône ne sert que de secours.
+            Container(
+              width: 36,
+              height: 36,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: moodColors.primary.withValues(alpha: 0.2),
+                border: Border.all(
+                  color: moodColors.primary.withValues(alpha: 0.45),
+                  width: 1,
+                ),
+              ),
+              child: mood == null
+                  ? _moodIconFallback(moodColors)
+                  : MoodImage(
+                      mood: mood,
+                      cacheWidth: 108,
+                      fallback: (_) => _moodIconFallback(moodColors),
+                    ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _displayTrack.moodDisplayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.labelLarge.copyWith(
+                      color: moodColors.primary,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  if (secondary != null || confidence != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (secondary != null) ...[
+                          Icon(secondary.iconData,
+                              size: 12, color: secondaryColor),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              '+ ${secondary.displayName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.bodySmall.copyWith(
+                                color: secondaryColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (secondary != null && confidence != null)
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 5),
+                            child: Text('·', style: AppTheme.bodySmall),
+                          ),
+                        if (confidence != null)
+                          Text(
+                            secondary == null
+                                ? 'Confiance ${(confidence * 100).toStringAsFixed(0)}%'
+                                : '${(confidence * 100).toStringAsFixed(0)}%',
+                            style: AppTheme.bodySmall,
+                          ),
+                      ],
+                    ),
+                ],
               ),
             ),
-            child: _displayTrack.mood == null
-                ? _moodIconFallback(moodColors)
-                : MoodImage(
-                    mood: _displayTrack.mood!,
-                    cacheWidth: 168,
-                    fallback: (_) => _moodIconFallback(moodColors),
-                  ),
-          ),
-          const SizedBox(width: AppTheme.spacingM),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _displayTrack.moodDisplayName,
-                  style: AppTheme.titleMedium.copyWith(
-                    color: moodColors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (_displayTrack.effectiveSecondaryMood != null) ...[
-                  const SizedBox(height: AppTheme.spacingXXS),
-                  Row(
-                    children: [
-                      Icon(
-                        _displayTrack.effectiveSecondaryMood!.iconData,
-                        size: 14,
-                        color: MoodColors.forMood(
-                                _displayTrack.effectiveSecondaryMood)
-                            .primary,
-                      ),
-                      const SizedBox(width: AppTheme.spacingXXS),
-                      Flexible(
-                        child: Text(
-                          '+ ${_displayTrack.effectiveSecondaryMood!.displayName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTheme.bodySmall.copyWith(
-                            color: MoodColors.forMood(
-                                    _displayTrack.effectiveSecondaryMood)
-                                .primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (_displayTrack.moodConfidence != null) ...[
-                  const SizedBox(height: AppTheme.spacingXXS),
-                  Text(
-                    'Confiance: ${(_displayTrack.moodConfidence! * 100).toStringAsFixed(0)}%',
-                    style: AppTheme.bodySmall,
-                  ),
-                ],
-              ],
+            const SizedBox(width: 10),
+            Icon(
+              Icons.edit_rounded,
+              size: 14,
+              color: moodColors.primary.withValues(alpha: 0.7),
             ),
-          ),
-          Icon(
-            Icons.edit_rounded,
-            size: 18,
-            color: moodColors.primary.withValues(alpha: 0.6),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     ).animate().fadeIn(
           duration: AppTheme.animSlow,
-          delay: const Duration(milliseconds: 500),
+          delay: const Duration(milliseconds: 300),
         );
   }
 
