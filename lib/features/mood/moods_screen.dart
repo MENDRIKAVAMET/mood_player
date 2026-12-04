@@ -28,7 +28,8 @@ class MoodsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final customMoods = ref.watch(customMoodProvider).moods;
-    final libraryHasTracks = ref.watch(trackProvider).tracks.isNotEmpty;
+    final libraryHasTracks =
+        ref.watch(trackProvider.select((s) => s.tracks.isNotEmpty));
     final trackCountByMood = ref.watch(trackCountByMoodProvider);
     final trackState = ref.watch(trackProvider);
     final moodsWithTracks = trackCountByMood.entries

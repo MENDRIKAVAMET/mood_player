@@ -1176,30 +1176,34 @@ final trackProvider = StateNotifierProvider<TrackNotifier, TrackState>((ref) {
 
 // Filtered tracks provider
 final filteredTracksProvider = Provider<List<Track>>((ref) {
-  final trackState = ref.watch(trackProvider);
-  return trackState.filteredTracks;
+  return ref.watch(trackProvider.select((s) => s.filteredTracks));
 });
 
 // Tracks by mood provider
 final tracksByMoodProvider = Provider.family<List<Track>, MoodType>((ref, mood) {
-  final trackState = ref.watch(trackProvider);
-  return trackState.tracks.where((track) => track.mood == mood).toList();
+  final tracks = ref.watch(trackProvider.select((s) => s.tracks));
+  return tracks.where((track) => track.mood == mood).toList();
 });
 
 // Track count by mood provider
 final trackCountByMoodProvider = Provider<Map<MoodType, int>>((ref) {
-  final trackState = ref.watch(trackProvider);
-  final counts = <MoodType, int>{};
-  
-  for (final mood in MoodType.values) {
-    if (mood == MoodType.unknown) continue;
-    counts[mood] = trackState.tracks.where((track) => track.mood == mood).length;
+  // Une seule passe sur la bibliothèque (avant : une passe par humeur), et
+  // seulement quand la liste des morceaux change (pas à chaque recherche,
+  // tri ou progression de classification).
+  final tracks = ref.watch(trackProvider.select((s) => s.tracks));
+  final counts = <MoodType, int>{
+    for (final mood in MoodType.values)
+      if (mood != MoodType.unknown) mood: 0,
+  };
+  for (final track in tracks) {
+    final mood = track.mood;
+    if (mood == null || mood == MoodType.unknown) continue;
+    counts[mood] = (counts[mood] ?? 0) + 1;
   }
-  
   return counts;
 });
 
 // Current mood filter provider
 final currentMoodFilterProvider = Provider<MoodType?>((ref) {
-  return ref.watch(trackProvider).selectedMood;
+  return ref.watch(trackProvider.select((s) => s.selectedMood));
 });

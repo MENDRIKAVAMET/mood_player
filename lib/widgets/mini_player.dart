@@ -21,7 +21,9 @@ class MiniPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isPlaying = ref.watch(isPlayingProvider);
-    final position = ref.watch(currentPositionProvider);
+    // Barre fine : une mise à jour par seconde suffit (au lieu de ~5).
+    final positionSeconds =
+        ref.watch(currentPositionProvider.select((d) => d.inSeconds));
     final duration = ref.watch(durationProvider).valueOrNull ?? Duration.zero;
 
     final moodColors = MoodColors.forMood(currentTrack.mood);
@@ -31,7 +33,7 @@ class MiniPlayer extends ConsumerWidget {
         s.tracks.any((t) => t.id == currentTrack.id && t.isLiked)));
     final mood = currentTrack.mood;
     final progress = duration.inMilliseconds > 0
-        ? position.inMilliseconds / duration.inMilliseconds
+        ? positionSeconds * 1000 / duration.inMilliseconds
         : 0.0;
 
     return GestureDetector(

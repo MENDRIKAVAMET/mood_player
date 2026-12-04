@@ -48,14 +48,20 @@ final isPlayingProvider = Provider.autoDispose<bool>((ref) {
   );
 });
 
-// Current position provider
+// Position « en direct » (~5 fois par seconde), lue directement sur le
+// lecteur : elle ne dépend plus de playbackState, que le handler ne met à
+// jour qu'une fois par seconde pour ménager la notification média.
+final _livePositionProvider = StreamProvider.autoDispose<Duration>((ref) async* {
+  final audioHandler = await ref.watch(audioHandlerProvider.future);
+  yield audioHandler.currentPosition;
+  yield* audioHandler.livePositionStream;
+});
+
+// Current position provider (même API qu'avant : un simple Duration).
+// Pour une barre fine, `ref.watch(currentPositionProvider.select((d) => d.inSeconds))`
+// évite de reconstruire le widget 5 fois par seconde.
 final currentPositionProvider = Provider.autoDispose<Duration>((ref) {
-  final playbackState = ref.watch(playbackStateProvider);
-  return playbackState.when(
-    data: (state) => state.updatePosition,
-    loading: () => Duration.zero,
-    error: (_, _) => Duration.zero,
-  );
+  return ref.watch(_livePositionProvider).valueOrNull ?? Duration.zero;
 });
 
 // Duration provider

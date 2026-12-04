@@ -33,6 +33,10 @@ import kotlin.math.log10
 import android.app.KeyguardManager
 import android.content.Context
 import android.view.WindowManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import androidx.lifecycle.Lifecycle
 
 class MainActivity : AudioServiceFragmentActivity() {
     private val crashLogChannelName = "com.example.mood_player/crash_log"
@@ -91,14 +95,50 @@ class MainActivity : AudioServiceFragmentActivity() {
     // verrouillage Android.
     private var lockActive = false
 
+    // Vrai si Aura était l'app affichée avant le verrouillage : après le
+    // déverrouillage on y reste. Sinon on rend la main à l'app précédente.
+    private var lockFromForeground = false
+    private var foregroundBeforeOff = false
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    // Dès que le verrouillage Android disparaît, on retire l'écran Aura sans
+    // attendre le signal « déverrouillé » du système (qui arrive ~0,5 s plus tard).
+    private val unlockPoll = object : Runnable {
+        override fun run() {
+            if (!lockActive) return
+            if (isScreenInteractive() && !LockScreenController.isKeyguardLocked(this@MainActivity)) {
+                endLockMode(moveBack = !lockFromForeground)
+            } else {
+                uiHandler.postDelayed(this, 150)
+            }
+        }
+    }
+
     private val lockListener = object : LockScreenController.Listener {
-        override fun onScreenOff() {
-            runOnUiThread { endLockMode(moveBack = false) }
+        override fun onScreenOn(stillWanted: Boolean) {
+            runOnUiThread {
+                if (lockActive && !stillWanted) endLockMode(moveBack = !lockFromForeground)
+            }
         }
 
         override fun onUnlocked() {
-            runOnUiThread { endLockMode(moveBack = true) }
+            runOnUiThread { endLockMode(moveBack = !lockFromForeground) }
         }
+    }
+
+    private fun isScreenInteractive(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+
+    override fun onPause() {
+        super.onPause()
+        // Mis en pause parce que l'écran s'éteint : Aura était bien au premier plan.
+        if (!isScreenInteractive()) foregroundBeforeOff = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!lockActive) foregroundBeforeOff = false
     }
 
     // Vrai si cette instance est comptée (donc doit se décompter à sa fermeture).
@@ -140,32 +180,41 @@ class MainActivity : AudioServiceFragmentActivity() {
         if (intent == null) return
         if (!intent.getBooleanExtra(LockScreenController.EXTRA_LOCK, false)) return
         intent.removeExtra(LockScreenController.EXTRA_LOCK)
-        if (!LockScreenController.isKeyguardLocked(this)) return
+        // Déjà affiché : rien à refaire.
+        if (lockActive) return
+        // Écran éteint : le verrouillage n'est pas encore posé, on prépare
+        // l'écran Aura et on vérifiera à l'allumage (onScreenOn / unlockPoll).
+        if (!LockScreenController.isKeyguardLocked(this) && isScreenInteractive()) return
+        lockFromForeground =
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || foregroundBeforeOff
+        foregroundBeforeOff = false
         LockScreenController.listener = lockListener
         setLockMode(true)
         lockActive = true
         lockChannel?.invokeMethod("lockStarted", null)
+        uiHandler.removeCallbacks(unlockPoll)
+        uiHandler.postDelayed(unlockPoll, 150)
     }
 
     private fun setLockMode(on: Boolean) {
+        // Jamais « allumer l'écran » ici : l'écran Aura est préparé écran éteint.
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(on)
-            setTurnScreenOn(on)
         } else {
             @Suppress("DEPRECATION")
-            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            if (on) window.addFlags(flags) else window.clearFlags(flags)
+            val flag = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+            if (on) window.addFlags(flag) else window.clearFlags(flag)
         }
     }
 
     private fun endLockMode(moveBack: Boolean) {
         if (!lockActive) return
         lockActive = false
+        uiHandler.removeCallbacks(unlockPoll)
         setLockMode(false)
         lockChannel?.invokeMethod("lockEnded", null)
-        // Déverrouillé depuis l'écran Aura : on rend la main au téléphone
-        // (écran d'accueil) au lieu d'ouvrir toute l'app.
+        // Aura n'était pas l'app affichée avant le verrouillage : on rend la
+        // main à l'app précédente. Si on y était, on y reste.
         if (moveBack) moveTaskToBack(true)
     }
 
@@ -408,7 +457,7 @@ class MainActivity : AudioServiceFragmentActivity() {
                         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
                         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                             override fun onDismissSucceeded() {
-                                endLockMode(moveBack = true)
+                                endLockMode(moveBack = !lockFromForeground)
                             }
                         })
                     }

@@ -143,7 +143,7 @@ final playbackStatsProvider =
 
 /// Morceaux ajoutés le plus récemment à la bibliothèque.
 final recentlyAddedTracksProvider = Provider<List<Track>>((ref) {
-  final tracks = List<Track>.from(ref.watch(trackProvider).tracks);
+  final tracks = List<Track>.from(ref.watch(trackProvider.select((s) => s.tracks)));
   tracks.sort((a, b) =>
       (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
   return tracks.take(20).toList();
@@ -166,7 +166,7 @@ final mostPlayedTracksProvider = Provider<List<Track>>((ref) {
 
 /// Morceaux marqués comme favoris.
 final likedTracksProvider = Provider<List<Track>>((ref) {
-  return ref.watch(trackProvider).tracks.where((t) => t.isLiked).toList();
+  return ref.watch(trackProvider.select((s) => s.tracks)).where((t) => t.isLiked).toList();
 });
 
 // Les suggestions « à réécouter » (artistes préférés + historique

@@ -150,7 +150,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allTracks = ref.watch(trackProvider).tracks;
+    final allTracks = ref.watch(trackProvider.select((s) => s.tracks));
     final currentId = ref.watch(currentTrackIdProvider);
     final lowerQuery = _query.trim().toLowerCase();
     final matches = lowerQuery.isEmpty

@@ -33,7 +33,7 @@ class ForYouScreen extends ConsumerWidget {
     final suggestedMixes = ref.watch(suggestedMixesProvider);
     final dayPeriod = ref.watch(dayPeriodProvider);
     final playCounts = ref.watch(playbackStatsProvider);
-    final isEmpty = ref.watch(trackProvider).tracks.isEmpty;
+    final isEmpty = ref.watch(trackProvider.select((s) => s.tracks.isEmpty));
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundPrimary,

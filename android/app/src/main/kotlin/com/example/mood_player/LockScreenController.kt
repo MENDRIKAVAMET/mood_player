@@ -29,7 +29,8 @@ object LockScreenController {
     private const val GRACE_MS = 10 * 60 * 1000L
 
     interface Listener {
-        fun onScreenOff()
+        /** [stillWanted] : faux si le verrouillage n'est plus actif ou si la lecture est finie. */
+        fun onScreenOn(stillWanted: Boolean)
         fun onUnlocked()
     }
 
@@ -50,8 +51,16 @@ object LockScreenController {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 when (intent.action) {
-                    Intent.ACTION_SCREEN_ON -> launchIfNeeded(ctx)
-                    Intent.ACTION_SCREEN_OFF -> listener?.onScreenOff()
+                    // Écran éteint : on prépare l'écran Aura tout de suite,
+                    // pour qu'il soit déjà prêt quand l'écran se rallumera
+                    // (sinon il faut ~2 s pour relancer l'app).
+                    Intent.ACTION_SCREEN_OFF ->
+                        if (shouldShow(ctx, requireLocked = false)) launch(ctx)
+                    Intent.ACTION_SCREEN_ON -> {
+                        val wanted = shouldShow(ctx, requireLocked = true)
+                        listener?.onScreenOn(wanted)
+                        if (wanted) launch(ctx)
+                    }
                     Intent.ACTION_USER_PRESENT -> listener?.onUnlocked()
                 }
             }
@@ -86,18 +95,17 @@ object LockScreenController {
         return km.isKeyguardLocked
     }
 
-    private fun shouldShow(context: Context): Boolean {
+    private fun shouldShow(context: Context, requireLocked: Boolean): Boolean {
         if (!isEnabled(context)) return false
         if (!canDraw(context)) return false
-        if (!isKeyguardLocked(context)) return false
+        if (requireLocked && !isKeyguardLocked(context)) return false
         val p = prefs(context)
         val playing = p.getBoolean(KEY_PLAYING, false)
         val last = p.getLong(KEY_LAST_ACTIVE, 0L)
         return playing || (System.currentTimeMillis() - last) < GRACE_MS
     }
 
-    private fun launchIfNeeded(context: Context) {
-        if (!shouldShow(context)) return
+    private fun launch(context: Context) {
         try {
             val intent = Intent(context, MainActivity::class.java).apply {
                 addFlags(

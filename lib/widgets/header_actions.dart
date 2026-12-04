@@ -102,7 +102,8 @@ class ClassifyHeaderButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isClassifying = ref.watch(trackProvider).isClassifying;
+    final isClassifying =
+        ref.watch(trackProvider.select((s) => s.isClassifying));
     return Tooltip(
       message: 'Classifier les morceaux',
       child: GestureDetector(

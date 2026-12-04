@@ -80,7 +80,7 @@ class _AddToQueueScreenState extends ConsumerState<AddToQueueScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allTracks = ref.watch(trackProvider).tracks;
+    final allTracks = ref.watch(trackProvider.select((s) => s.tracks));
     final visibleTracks = _filteredTracks(allTracks);
     final allVisibleSelected = visibleTracks.isNotEmpty &&
         visibleTracks.every((t) => _selectedIds.contains(t.id));

@@ -99,6 +99,13 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Stream<Duration> get durationStream =>
       _player.durationStream.map((d) => d ?? Duration.zero);
 
+  /// Position du lecteur, ~5 fois par seconde. Réservée à l'interface
+  /// (barre de progression, paroles) : elle ne passe PAS par playbackState,
+  /// qui est aussi envoyé à la notification média d'Android.
+  Stream<Duration> get livePositionStream => _player.positionStream;
+
+  Duration get currentPosition => _player.position;
+
   /// Current repeat mode
   PlayerRepeatMode get repeatMode => _repeatMode;
 
@@ -401,6 +408,8 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
+  Duration? _lastPublishedPosition;
+
   void _init() {
     // Listen to player state changes
     _player.playerStateStream.listen((playerState) {
@@ -427,8 +436,20 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       ));
     }, onError: _handlePlaybackError);
 
-    // Listen to position changes
+    // Listen to position changes. playbackState nourrit la notification
+    // média d'Android et plusieurs providers : on n'y publie la position
+    // qu'une fois par seconde (les consommateurs — file intelligente à 50 %,
+    // compteur d'écoutes — n'ont pas besoin de plus). Un retour en arrière
+    // ou un saut (seek, changement de morceau) est publié tout de suite.
+    // L'interface, elle, lit livePositionStream.
     _player.positionStream.listen((position) {
+      final last = _lastPublishedPosition;
+      if (last != null &&
+          position >= last &&
+          position - last < const Duration(seconds: 1)) {
+        return;
+      }
+      _lastPublishedPosition = position;
       playbackState.add(playbackState.value.copyWith(
         updatePosition: position,
       ));

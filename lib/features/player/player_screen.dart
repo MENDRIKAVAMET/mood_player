@@ -418,7 +418,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     // trackProvider (not just inside the id-mismatch branch) so this screen
     // also rebuilds when the *same* track's data changes in place - e.g.
     // its mood/confidence being edited from the sheet below.
-    final knownTracks = ref.watch(trackProvider).tracks;
+    final knownTracks = ref.watch(trackProvider.select((s) => s.tracks));
     final currentMediaItem = ref.watch(currentTrackProvider).valueOrNull;
     if (currentMediaItem != null && currentMediaItem.id != _displayTrack.id.toString()) {
       final matched = knownTracks.where((t) => t.id.toString() == currentMediaItem.id);

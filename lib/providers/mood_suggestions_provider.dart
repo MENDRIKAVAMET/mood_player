@@ -194,7 +194,7 @@ List<List<Track>> _buildMixes({
 final periodMixesProvider =
     Provider.family<List<TrackMix>, DayPeriod>((ref, period) {
   final moods = ref.watch(periodMoodsProvider(period));
-  final allTracks = ref.watch(trackProvider).tracks;
+  final allTracks = ref.watch(trackProvider.select((s) => s.tracks));
   final counts = ref.watch(playbackStatsProvider);
   final profileArtists = ref.watch(profileProvider.select((p) => p.favoriteArtists));
 
@@ -256,7 +256,7 @@ final periodMixesProvider =
 /// inutile en pratique.
 final suggestedMixesProvider = Provider<List<TrackMix>>((ref) {
   final counts = ref.watch(playbackStatsProvider);
-  final allTracks = ref.watch(trackProvider).tracks;
+  final allTracks = ref.watch(trackProvider.select((s) => s.tracks));
   if (allTracks.isEmpty) return const [];
 
   final favoriteArtists = ref

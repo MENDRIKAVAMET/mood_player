@@ -40,7 +40,7 @@ class _AddTracksSheetState extends ConsumerState<_AddTracksSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final allTracks = ref.watch(trackProvider).tracks;
+    final allTracks = ref.watch(trackProvider.select((s) => s.tracks));
     final filtered = _query.isEmpty
         ? allTracks
         : allTracks.where((t) {
