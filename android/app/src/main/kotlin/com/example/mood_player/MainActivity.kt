@@ -30,6 +30,9 @@ import android.media.MediaFormat
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import kotlin.math.log10
+import android.app.KeyguardManager
+import android.content.Context
+import android.view.WindowManager
 
 class MainActivity : AudioServiceFragmentActivity() {
     private val crashLogChannelName = "com.example.mood_player/crash_log"
@@ -39,6 +42,7 @@ class MainActivity : AudioServiceFragmentActivity() {
     private val backupFolderChannelName = "com.example.mood_player/backup_folder"
     private val widgetChannelName = "com.example.mood_player/widget"
     private val bubbleChannelName = "com.example.mood_player/bubble"
+    private val lockChannelName = "com.example.mood_player/lockscreen"
 
     // Renommage en attente de l'autorisation de l'utilisateur (Android 10+).
     private val requestWriteAccess = 4711
@@ -74,6 +78,27 @@ class MainActivity : AudioServiceFragmentActivity() {
     companion object {
         // Nombre d'instances d'Aura ouvertes dans ce processus (une seule autorisée).
         private var liveInstances = 0
+
+        // Instance vivante, pour lui transmettre une demande d'écran verrouillé
+        // si le système en crée une seconde par erreur.
+        private var current: MainActivity? = null
+    }
+
+    // --- Écran verrouillé Aura ---------------------------------------------
+    private var lockChannel: MethodChannel? = null
+
+    // Vrai tant que l'écran verrouillé Aura est affiché par-dessus le
+    // verrouillage Android.
+    private var lockActive = false
+
+    private val lockListener = object : LockScreenController.Listener {
+        override fun onScreenOff() {
+            runOnUiThread { endLockMode(moveBack = false) }
+        }
+
+        override fun onUnlocked() {
+            runOnUiThread { endLockMode(moveBack = true) }
+        }
     }
 
     // Vrai si cette instance est comptée (donc doit se décompter à sa fermeture).
@@ -82,19 +107,76 @@ class MainActivity : AudioServiceFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (liveInstances >= 1) {
-            // Aura est déjà ouvert : on refuse la deuxième instance.
-            Toast.makeText(this, "Aura est déjà ouvert", Toast.LENGTH_SHORT).show()
+            // Aura est déjà ouvert : on refuse la deuxième instance. Si elle
+            // vient de l'écran verrouillé, on passe la demande à la première.
+            if (intent?.getBooleanExtra(LockScreenController.EXTRA_LOCK, false) == true) {
+                current?.handleLockIntent(intent)
+            } else {
+                Toast.makeText(this, "Aura est déjà ouvert", Toast.LENGTH_SHORT).show()
+            }
             finish()
             return
         }
         liveInstances++
         counted = true
+        current = this
+        LockScreenController.listener = lockListener
+        handleLockIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLockIntent(intent)
+    }
+
+    /**
+     * Demande de l'écran verrouillé (envoyée par LockScreenController quand
+     * l'écran s'allume pendant une lecture). On ne l'accepte que si Android
+     * est réellement verrouillé : l'app ne doit JAMAIS apparaître par-dessus
+     * le verrouillage dans un autre cas.
+     */
+    private fun handleLockIntent(intent: Intent?) {
+        if (intent == null) return
+        if (!intent.getBooleanExtra(LockScreenController.EXTRA_LOCK, false)) return
+        intent.removeExtra(LockScreenController.EXTRA_LOCK)
+        if (!LockScreenController.isKeyguardLocked(this)) return
+        LockScreenController.listener = lockListener
+        setLockMode(true)
+        lockActive = true
+        lockChannel?.invokeMethod("lockStarted", null)
+    }
+
+    private fun setLockMode(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
+
+    private fun endLockMode(moveBack: Boolean) {
+        if (!lockActive) return
+        lockActive = false
+        setLockMode(false)
+        lockChannel?.invokeMethod("lockEnded", null)
+        // Déverrouillé depuis l'écran Aura : on rend la main au téléphone
+        // (écran d'accueil) au lieu d'ouvrir toute l'app.
+        if (moveBack) moveTaskToBack(true)
     }
 
     override fun onDestroy() {
         if (counted) {
             liveInstances--
             counted = false
+            if (current === this) current = null
+            if (LockScreenController.listener === lockListener) {
+                LockScreenController.listener = null
+            }
         }
         super.onDestroy()
     }
@@ -273,6 +355,68 @@ class MainActivity : AudioServiceFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // Écran verrouillé Aura : lecteur par-dessus le verrouillage Android,
+        // avec les notifications. Voir LockScreenController.kt.
+        lockChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, lockChannelName)
+        lockChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf(
+                        "enabled" to LockScreenController.isEnabled(this),
+                        "overlay" to LockScreenController.canDraw(this),
+                        "notifAccess" to AuraNotificationListener.isAccessGranted(this)
+                    )
+                )
+                "setEnabled" -> {
+                    LockScreenController.setEnabled(this, call.arguments as? Boolean ?: false)
+                    result.success(null)
+                }
+                "setPlaying" -> {
+                    LockScreenController.setPlaying(this, call.arguments as? Boolean ?: false)
+                    result.success(null)
+                }
+                "isLockActive" -> result.success(lockActive)
+                "requestOverlay" -> {
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS", e.message, null)
+                    }
+                }
+                "requestNotificationAccess" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS", e.message, null)
+                    }
+                }
+                "notifications" -> result.success(
+                    if (lockActive) AuraNotificationListener.snapshot(this) else emptyList<Map<String, Any?>>()
+                )
+                // Glissement vers le haut : Android affiche lui-même son code,
+                // son schéma ou l'empreinte. L'app ne voit jamais le code.
+                "dismissKeyguard" -> {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                            override fun onDismissSucceeded() {
+                                endLockMode(moveBack = true)
+                            }
+                        })
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, backupFolderChannelName)
             .setMethodCallHandler { call, result ->

@@ -14,6 +14,7 @@ import '../library/duplicates_screen.dart';
 import '../player/equalizer_screen.dart';
 import '../recap/recap_screen.dart';
 import '../../widgets/data_transfer_section.dart';
+import '../../widgets/lock_screen_tile.dart';
 import '../../widgets/theme_section.dart';
 
 /// Écran de profil : artistes préférés (modifiables), quelques
@@ -253,6 +254,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     // Bulle flottante (fantôme par-dessus les autres apps)
                     const _BubbleTile(),
+                    const SizedBox(height: AppTheme.spacingS),
+
+                    // Écran verrouillé Aura (lecteur + paroles + notifications)
+                    const LockScreenTile(),
                     const SizedBox(height: AppTheme.spacingS),
 
                     // Volume uniforme

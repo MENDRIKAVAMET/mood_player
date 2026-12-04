@@ -40,6 +40,13 @@ class CrashHandlerApplication : io.flutter.app.FlutterApplication() {
             // crash reporting) - we're only adding a side-effect log.
             defaultHandler?.uncaughtException(thread, throwable)
         }
+
+        // Écran verrouillé Aura : écoute l'écran allumé / éteint.
+        try {
+            LockScreenController.register(this)
+        } catch (_: Throwable) {
+            // Ne jamais empêcher l'app de démarrer pour cette fonction.
+        }
     }
 
     private fun writeCrashLog(thread: Thread, throwable: Throwable) {
