@@ -13,6 +13,7 @@ import '../../services/audio_handler.dart';
 import '../../services/ghost_bubble_service.dart';
 import '../../services/home_widget_service.dart';
 import '../../services/storage_service.dart';
+import '../../services/ui_gate.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/listen_reminder_host.dart';
 import '../../widgets/mini_player.dart';
@@ -43,6 +44,11 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
   /// Première sauvegarde automatique, 30 s après le démarrage. Gardé pour
   /// pouvoir l'annuler à la fermeture (sinon il reste en attente).
   Timer? _firstBackupTimer;
+
+  /// Sauvegardes déclenchées par la mise en arrière-plan : décalées de
+  /// quelques secondes et annulées si l'utilisateur revient entre-temps
+  /// (écran rallumé et déverrouillé), pour ne pas ramer à son retour.
+  Timer? _pauseBackupTimer;
 
   static const _navigationChannel =
       MethodChannel('com.example.mood_player/navigation');
@@ -85,7 +91,9 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
 
     // Sauvegarde automatique : une première passe un peu après le démarrage
     // (laisse le temps au scan de la bibliothèque).
-    _firstBackupTimer = Timer(const Duration(seconds: 30), () {
+    _firstBackupTimer = Timer(const Duration(seconds: 30), () async {
+      // Jamais pendant un défilement : on attend que l'écran soit calme.
+      await UiGate.instance.idle();
       if (!mounted) return;
       ref.read(autoBackupProvider.notifier).backupIfDue();
       ref.read(googleBackupProvider.notifier).backupIfDue();
@@ -98,6 +106,7 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
     _likeChangedSub?.cancel();
     _widgetTimer?.cancel();
     _firstBackupTimer?.cancel();
+    _pauseBackupTimer?.cancel();
     super.dispose();
   }
 
@@ -126,11 +135,27 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
     // arrière-plan, juste avant le moment où MIUI/EMUI est le plus
     // susceptible de tuer le processus.
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      // Léger : on le garde immédiat.
       ref.read(audioHandlerProvider).whenData((h) => h.persistPlaybackState());
-      // Sauvegarde automatique des données (dossier choisi par l'utilisateur).
-      ref.read(autoBackupProvider.notifier).backupIfDue();
-      // Sauvegarde sur le compte Google (si connecté et activée).
-      ref.read(googleBackupProvider.notifier).backupIfDue();
+      // Les sauvegardes, elles, lisent toute la bibliothèque : on les décale
+      // de quelques secondes. Si l'écran se rallume avant, `resumed` les
+      // annule (elles repartiront à la prochaine mise en arrière-plan, ou
+      // via le minuteur du démarrage) au lieu de ramer au déverrouillage.
+      _pauseBackupTimer?.cancel();
+      _pauseBackupTimer = Timer(const Duration(seconds: 8), () {
+        if (!mounted) return;
+        // Sauvegarde automatique des données (dossier choisi par l'utilisateur).
+        ref.read(autoBackupProvider.notifier).backupIfDue();
+        // Sauvegarde sur le compte Google (si connecté et activée).
+        ref.read(googleBackupProvider.notifier).backupIfDue();
+      });
+    } else if (state == AppLifecycleState.resumed) {
+      _pauseBackupTimer?.cancel();
+      // Retour au premier plan : Android redonne la surface de dessin et
+      // tout se redessine. On laisse ~3 s de calme aux tâches de fond
+      // (pochettes, volume, sauvegardes) pour que le premier défilement
+      // soit fluide.
+      UiGate.instance.quietFor(const Duration(seconds: 3));
     }
   }
 

@@ -1,9 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auto_backup_service.dart';
 import '../services/backup_service.dart';
+import '../services/ui_gate.dart';
 import 'providers.dart';
 
 class AutoBackupState {
@@ -154,6 +153,9 @@ class AutoBackupController extends StateNotifier<AutoBackupState> {
         );
         return false;
       }
+      // Lire toute la bibliothèque est un gros travail : jamais pendant un
+      // défilement ni juste après le retour au premier plan.
+      await UiGate.instance.idle();
       final data = await _backup.buildBackup(
         profile: _ref.read(profileProvider),
         categories: {...BackupCategory.values},
@@ -163,11 +165,14 @@ class AutoBackupController extends StateNotifier<AutoBackupState> {
       // par un fichier vide.
       if (data.tracks.isEmpty && data.customMoods.isEmpty) return false;
 
-      final json = data.toJson()..remove('exportedAt');
-      final digest = jsonEncode(json);
+      // L'encodage JSON se fait dans un isolate (voir
+      // [BackupService.encodeAsync]), pas sur le fil de l'interface.
+      final full = data.toJson();
+      final json = Map<String, dynamic>.of(full)..remove('exportedAt');
+      final digest = await BackupService.encodeAsync(json);
       if (!force && digest == _lastDigest) return true;
 
-      await _service.write(uri, jsonEncode(data.toJson()));
+      await _service.write(uri, await BackupService.encodeAsync(full));
       _lastDigest = digest;
       state = state.copyWith(lastBackupAt: DateTime.now());
       await _persist();

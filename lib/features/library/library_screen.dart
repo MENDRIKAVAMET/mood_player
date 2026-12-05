@@ -334,6 +334,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         backgroundColor: AppTheme.backgroundCardElevated,
                         child: CustomScrollView(
                           controller: _scrollController,
+                          // Lignes (et pochettes) construites ~9 lignes avant
+                          // leur entrée à l'écran (250 px par défaut) : les
+                          // images ont le temps d'être décodées, plus de
+                          // « pop-in » pendant un défilement rapide.
+                          cacheExtent: 700,
                           physics: const BouncingScrollPhysics(
                             parent: AlwaysScrollableScrollPhysics(),
                           ),

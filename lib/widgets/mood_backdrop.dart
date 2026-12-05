@@ -1,11 +1,11 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
-/// Fond d'écran plein cadre à partir de l'image d'une ambiance : floutée
-/// (les images sont en paysage et peu larges, nettes elles seraient très
-/// agrandies sur un écran en portrait) sous un voile sombre teinté de
-/// [tint], pour que la liste par-dessus reste lisible.
+/// Fond d'écran plein cadre à partir de l'image d'une ambiance : « floutée »
+/// par agrandissement d'une image décodée très petite (les images sont en
+/// paysage et peu larges, nettes elles seraient très agrandies sur un écran
+/// en portrait) sous un voile sombre teinté de [tint], pour que la liste
+/// par-dessus reste lisible. [image] doit être décodée en petit
+/// (`cacheWidth` ≈ 96).
 ///
 /// À placer en premier dans un `Stack` qui remplit l'écran.
 class MoodBackdrop extends StatelessWidget {
@@ -20,12 +20,13 @@ class MoodBackdrop extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ClipRect(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-              child: image,
-            ),
-          ),
+          // Pas d'ImageFiltered / flou : un flou plein écran recalculé à chaque
+          // image de défilement fait ramer les téléphones d'entrée de gamme.
+          // L'image est décodée toute petite par l'appelant puis agrandie :
+          // l'agrandissement donne lui-même le flou (même technique que le
+          // fond du grand lecteur). RepaintBoundary : elle n'est jamais
+          // redessinée pendant que la liste défile par-dessus.
+          ClipRect(child: RepaintBoundary(child: image)),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(

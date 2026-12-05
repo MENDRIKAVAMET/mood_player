@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -175,10 +174,17 @@ class _MoodDetailScreenState extends ConsumerState<MoodDetailScreen> {
   List<Widget> _backgroundLayers(MoodColors moodColors) {
     return [
       Positioned.fill(
+        // Pas d'ImageFiltered / flou : recalculé à chaque image de
+        // défilement, il faisait ramer les téléphones d'entrée de gamme.
+        // Image décodée toute petite puis agrandie en haute qualité :
+        // l'agrandissement donne lui-même le flou.
         child: ClipRect(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: MoodImage(mood: mood, cacheWidth: 800),
+          child: RepaintBoundary(
+            child: MoodImage(
+              mood: mood,
+              cacheWidth: 96,
+              filterQuality: FilterQuality.high,
+            ),
           ),
         ),
       ),

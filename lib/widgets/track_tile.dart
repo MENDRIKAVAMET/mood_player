@@ -58,6 +58,74 @@ class _TrackTileState extends State<TrackTile> {
     );
   }
 
+  /// Bouton de lecture d'une ligne. Isolé pour que SEULE la ligne du morceau
+  /// en cours écoute l'état audio ([isPlayingProvider]) : les milliers
+  /// d'autres lignes n'ont ni `Consumer` ni abonnement à créer pendant le
+  /// défilement.
+  Widget _playButton(bool isPlaying, bool audioPlaying, MoodColors moodColors) {
+    final track = widget.track;
+    // `isPlaying` = c'est le morceau en cours ; le pictogramme « pause »
+    // n'apparaît que s'il est réellement en lecture (en pause, on propose de
+    // reprendre).
+    final showPause = isPlaying && audioPlaying;
+    return Semantics(
+      button: true,
+      label: showPause ? 'Mettre en pause' : 'Lire ${track.title}',
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onTap: widget.onPlay,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              // Pastille de 38 px, zone tactile de 48 px. Pas d'animation
+              // implicite ici : un contrôleur par ligne coûtait cher au
+              // défilement pour un changement d'état qui n'arrive qu'à une
+              // seule ligne à la fois.
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  gradient: isPlaying
+                      ? LinearGradient(
+                          colors: [
+                            moodColors.primary,
+                            moodColors.secondary,
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        )
+                      : null,
+                  color: isPlaying ? null : AppTheme.backgroundCardElevated,
+                  shape: BoxShape.circle,
+                  boxShadow: isPlaying
+                      ? [
+                          BoxShadow(
+                            color: moodColors.glow,
+                            blurRadius: 14,
+                            spreadRadius: -2,
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Icon(
+                  showPause
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  color: isPlaying
+                      ? AppTheme.backgroundPrimary
+                      : AppTheme.textPrimary,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTile(BuildContext context) {
     final track = widget.track;
     final isPlaying = widget.isPlaying;
@@ -71,283 +139,226 @@ class _TrackTileState extends State<TrackTile> {
       onTapDown: (_) => _setPressed(true),
       onTapCancel: () => _setPressed(false),
       onTapUp: (_) => _setPressed(false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.98 : 1.0,
-        duration: AppTheme.animFast,
-        curve: Curves.easeOut,
-        child: AnimatedContainer(
-          duration: AppTheme.animNormal,
-          curve: Curves.easeOut,
-          margin: EdgeInsets.symmetric(
-            horizontal: AppTheme.spacingL,
-            vertical: AppTheme.listDensity.gap,
+      // Pas d'AnimatedScale / AnimatedContainer ici : chacun crée un
+      // contrôleur d'animation et un ticker PAR LIGNE, au moment où la ligne
+      // entre à l'écran. Sur des milliers de lignes et un téléphone
+      // d'entrée de gamme, c'est ce qui faisait ramer le défilement. Le
+      // retour au toucher est un simple voile, sans animation.
+      child: Container(
+        margin: EdgeInsets.symmetric(
+          horizontal: AppTheme.spacingL,
+          vertical: AppTheme.listDensity.gap,
+        ),
+        decoration: BoxDecoration(
+          color: (!isPlaying && _pressed)
+              ? Colors.white.withValues(alpha: 0.05)
+              : null,
+          gradient: isPlaying
+              ? LinearGradient(
+                  colors: [
+                    moodColors.primary.withValues(alpha: 0.24),
+                    moodColors.primary.withValues(alpha: 0.05),
+                  ],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                )
+              : null,
+          borderRadius: BorderRadius.circular(AppTheme.radiusL),
+          // Le liseré est toujours là (transparent au repos) : la hauteur
+          // de la ligne ne change donc pas quand elle devient active.
+          border: Border.all(
+            color: isPlaying
+                ? moodColors.primary.withValues(alpha: 0.35)
+                : Colors.transparent,
+            width: 1,
           ),
-          decoration: BoxDecoration(
-            gradient: isPlaying
-                ? LinearGradient(
-                    colors: [
-                      moodColors.primary.withValues(alpha: 0.24),
-                      moodColors.primary.withValues(alpha: 0.05),
-                    ],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  )
-                : null,
-            color: isPlaying ? null : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppTheme.radiusL),
-            border: Border.all(
-              color: isPlaying
-                  ? moodColors.primary.withValues(alpha: 0.35)
-                  : Colors.transparent,
-              width: 1,
-            ),
-          ),
-          child: Row(
-            // Surtout PAS CrossAxisAlignment.stretch ici. Dans une liste
-            // (SliverList / ListView), la contrainte de hauteur reçue est
-            // infinie ; `stretch` demande alors aux enfants une hauteur
-            // tight de `constraints.maxHeight`, donc l'infini. En debug ça
-            // lève « BoxConstraints forces an infinite height », et en
-            // release la tuile se replie à zéro pixel : les morceaux sont
-            // bien là, la liste a la bonne longueur, mais plus rien ne se
-            // dessine. C'était exactement le bug — et ça expliquait aussi
-            // pourquoi « Ajoutés récemment » s'affichait, lui : ses cartes
-            // ne passent pas par cette Row.
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Liseré d'accent — présent uniquement sur la piste active.
-              // Hauteur explicite plutôt que `stretch`, pour la même raison.
-              AnimatedContainer(
-                duration: AppTheme.animNormal,
-                width: isPlaying ? 3 : 0,
+        ),
+        child: Row(
+          // Surtout PAS CrossAxisAlignment.stretch ici. Dans une liste
+          // (SliverList / ListView), la contrainte de hauteur reçue est
+          // infinie ; `stretch` demande alors aux enfants une hauteur
+          // tight de `constraints.maxHeight`, donc l'infini. En debug ça
+          // lève « BoxConstraints forces an infinite height », et en
+          // release la tuile se replie à zéro pixel : les morceaux sont
+          // bien là, la liste a la bonne longueur, mais plus rien ne se
+          // dessine. C'était exactement le bug — et ça expliquait aussi
+          // pourquoi « Ajoutés récemment » s'affichait, lui : ses cartes
+          // ne passent pas par cette Row.
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Liseré d'accent — présent uniquement sur la piste active.
+            // Hauteur explicite plutôt que `stretch`, pour la même raison.
+            if (isPlaying)
+              Container(
+                width: 3,
                 height: 48,
                 margin: const EdgeInsets.symmetric(vertical: AppTheme.spacingXS),
                 decoration: BoxDecoration(
                   color: moodColors.primary,
                   borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                  boxShadow: isPlaying
-                      ? [
-                          BoxShadow(
-                            color: moodColors.glow,
-                            blurRadius: 8,
-                            spreadRadius: 0,
-                          ),
-                        ]
-                      : null,
+                  boxShadow: [
+                    BoxShadow(
+                      color: moodColors.glow,
+                      blurRadius: 8,
+                      spreadRadius: 0,
+                    ),
+                  ],
                 ),
               ),
 
-              // Numéro de ligne (optionnel).
-              if (widget.showIndex)
-                Padding(
-                  padding: EdgeInsets.only(
-                    left: AppTheme.spacingM,
-                    top: AppTheme.listDensity.pad,
-                    bottom: AppTheme.listDensity.pad,
-                  ),
-                  child: SizedBox(
-                    width: 22,
-                    child: Text(
-                      '${widget.index + 1}',
-                      style: AppTheme.labelMedium.copyWith(
-                        color: AppTheme.textTertiary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-
-              // Pochette ; l'égaliseur s'y dessine quand c'est le morceau
-              // en cours (les barres ne bougent que s'il est en lecture).
+            // Numéro de ligne (optionnel).
+            if (widget.showIndex)
               Padding(
                 padding: EdgeInsets.only(
                   left: AppTheme.spacingM,
                   top: AppTheme.listDensity.pad,
                   bottom: AppTheme.listDensity.pad,
                 ),
-                child: Consumer(
-                  builder: (context, ref, _) {
-                    final audioPlaying =
-                        isPlaying ? ref.watch(isPlayingProvider) : false;
-                    return _AlbumArt(
-                      track: track,
-                      moodColors: moodColors,
-                      isPlaying: isPlaying,
-                      equalizerAnimating: audioPlaying,
-                    );
-                  },
-                ),
-              ),
-
-              const SizedBox(width: AppTheme.spacingM),
-
-              // Track info
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppTheme.listDensity.pad),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        track.title,
-                        style: AppTheme.bodyLarge.copyWith(
-                          color: isPlaying ? moodColors.primary : AppTheme.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              track.artist,
-                              style: AppTheme.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: AppTheme.spacingS),
-                          Text(
-                            track.durationFormatted,
-                            style: AppTheme.bodySmall.copyWith(
-                              color: AppTheme.textTertiary,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (track.isClassified)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                track.mood?.iconData ?? Icons.music_note_rounded,
-                                size: 12,
-                                color: moodText,
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  track.moodDisplayName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTheme.labelSmall.copyWith(
-                                    color: moodText,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
+                child: SizedBox(
+                  width: 22,
+                  child: Text(
+                    '${widget.index + 1}',
+                    style: AppTheme.labelMedium.copyWith(
+                      color: AppTheme.textTertiary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
               ),
 
-              // Play button : pastille de 38 px, zone tactile de 48 px.
-              if (widget.onPlay != null)
-                Consumer(
-                  builder: (context, ref, _) {
-                    // `isPlaying` = c'est le morceau en cours ; le
-                    // pictogramme « pause » n'apparaît que s'il est
-                    // réellement en lecture (en pause, on propose de
-                    // reprendre). Les autres lignes n'écoutent pas l'état
-                    // audio : inutile de les reconstruire à chaque pause.
-                    final audioPlaying =
-                        isPlaying ? ref.watch(isPlayingProvider) : false;
-                    final showPause = isPlaying && audioPlaying;
-                    return Semantics(
-                      button: true,
-                      label: showPause
-                          ? 'Mettre en pause'
-                          : 'Lire ${track.title}',
-                      child: ExcludeSemantics(
-                        child: GestureDetector(
-                          onTap: widget.onPlay,
-                          behavior: HitTestBehavior.opaque,
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(
-                              child: AnimatedContainer(
-                                duration: AppTheme.animFast,
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  gradient: isPlaying
-                                      ? LinearGradient(
-                                          colors: [
-                                            moodColors.primary,
-                                            moodColors.secondary,
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        )
-                                      : null,
-                                  color: isPlaying
-                                      ? null
-                                      : AppTheme.backgroundCardElevated,
-                                  shape: BoxShape.circle,
-                                  boxShadow: isPlaying
-                                      ? [
-                                          BoxShadow(
-                                            color: moodColors.glow,
-                                            blurRadius: 14,
-                                            spreadRadius: -2,
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: Icon(
-                                  showPause
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  color: isPlaying
-                                      ? AppTheme.backgroundPrimary
-                                      : AppTheme.textPrimary,
-                                  size: 20,
+            // Pochette ; l'égaliseur s'y dessine quand c'est le morceau
+            // en cours (les barres ne bougent que s'il est en lecture).
+            Padding(
+              padding: EdgeInsets.only(
+                left: AppTheme.spacingM,
+                top: AppTheme.listDensity.pad,
+                bottom: AppTheme.listDensity.pad,
+              ),
+              child: isPlaying
+                  ? Consumer(
+                      builder: (context, ref, _) => _AlbumArt(
+                        track: track,
+                        moodColors: moodColors,
+                        isPlaying: true,
+                        equalizerAnimating: ref.watch(isPlayingProvider),
+                      ),
+                    )
+                  : _AlbumArt(
+                      track: track,
+                      moodColors: moodColors,
+                      isPlaying: false,
+                      equalizerAnimating: false,
+                    ),
+            ),
+
+            const SizedBox(width: AppTheme.spacingM),
+
+            // Track info
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: AppTheme.listDensity.pad),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      style: AppTheme.bodyLarge.copyWith(
+                        color: isPlaying ? moodColors.primary : AppTheme.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            track.artist,
+                            style: AppTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: AppTheme.spacingS),
+                        Text(
+                          track.durationFormatted,
+                          style: AppTheme.bodySmall.copyWith(
+                            color: AppTheme.textTertiary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (track.isClassified)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              track.mood?.iconData ?? Icons.music_note_rounded,
+                              size: 12,
+                              color: moodText,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                track.moodDisplayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.labelSmall.copyWith(
+                                  color: moodText,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                    );
-                  },
+                  ],
                 ),
+              ),
+            ),
 
-              // Three-dot options button : zone tactile de 44 x 48.
-              if (widget.onMore != null)
-                Semantics(
-                  button: true,
-                  label: "Plus d'options",
-                  child: ExcludeSemantics(
-                    child: GestureDetector(
-                      onTap: widget.onMore,
-                      behavior: HitTestBehavior.opaque,
-                      child: const SizedBox(
-                        width: 44,
-                        height: 48,
-                        child: Center(
-                          child: Icon(
-                            Icons.more_vert_rounded,
-                            size: 20,
-                            color: AppTheme.textTertiary,
-                          ),
+            // Play button : seule la ligne active écoute l'état audio.
+            if (widget.onPlay != null)
+              isPlaying
+                  ? Consumer(
+                      builder: (context, ref, _) => _playButton(
+                        true,
+                        ref.watch(isPlayingProvider),
+                        moodColors,
+                      ),
+                    )
+                  : _playButton(false, false, moodColors),
+
+            // Three-dot options button : zone tactile de 44 x 48.
+            if (widget.onMore != null)
+              Semantics(
+                button: true,
+                label: "Plus d'options",
+                child: ExcludeSemantics(
+                  child: GestureDetector(
+                    onTap: widget.onMore,
+                    behavior: HitTestBehavior.opaque,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 48,
+                      child: Center(
+                        child: Icon(
+                          Icons.more_vert_rounded,
+                          size: 20,
+                          color: AppTheme.textTertiary,
                         ),
                       ),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

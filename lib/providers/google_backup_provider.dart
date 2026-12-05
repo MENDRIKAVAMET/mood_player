@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../services/backup_service.dart';
 import '../services/google_drive_backup_service.dart';
+import '../services/ui_gate.dart';
 import '../utils/app_error.dart';
 import 'providers.dart';
 
@@ -259,6 +260,9 @@ class GoogleBackupController extends StateNotifier<GoogleBackupState> {
     try {
       if (!await _ensureSession()) return GoogleBackupOutcome.skipped;
 
+      // Lire toute la bibliothèque est un gros travail : jamais pendant un
+      // défilement ni juste après le retour au premier plan.
+      await UiGate.instance.idle();
       final data = await BackupService(_ref.read(storageServiceProvider))
           .buildBackup(
         profile: _ref.read(profileProvider),
@@ -271,8 +275,11 @@ class GoogleBackupController extends StateNotifier<GoogleBackupState> {
         return GoogleBackupOutcome.skipped;
       }
 
-      final json = data.toJson()..remove('exportedAt');
-      final digest = jsonEncode(json);
+      // L'encodage JSON se fait dans un isolate (voir
+      // [BackupService.encodeAsync]), pas sur le fil de l'interface.
+      final full = data.toJson();
+      final json = Map<String, dynamic>.of(full)..remove('exportedAt');
+      final digest = await BackupService.encodeAsync(json);
       if (!force && digest == _lastDigest) return GoogleBackupOutcome.done;
 
       if (!overwriteRicher && (!_remoteChecked || force)) {
@@ -295,7 +302,7 @@ class GoogleBackupController extends StateNotifier<GoogleBackupState> {
         _remoteChecked = true;
       }
 
-      await _service.writeText(jsonEncode(data.toJson()));
+      await _service.writeText(await BackupService.encodeAsync(full));
       _remoteChecked = true;
       _lastDigest = digest;
       state = state.copyWith(lastBackupAt: DateTime.now());

@@ -64,11 +64,27 @@ class TrackArtwork extends StatelessWidget {
         fit: BoxFit.cover,
         // Évite de décoder une image 512px pour une vignette de 56px.
         cacheWidth: (size * 3).round().clamp(64, 1024),
+        // Pendant le décodage (première apparition ou cache vidé après un
+        // retour d'écran verrouillé), un bloc neutre tient la place au lieu
+        // d'un trou transparent qui « saute » quand l'image arrive.
+        frameBuilder: _loadingFrame,
         errorBuilder: (_, _, _) => _placeholder(),
       );
     }
 
     return _placeholder();
+  }
+
+  /// Affiche l'image dès qu'elle est prête (immédiatement si elle était déjà
+  /// en cache), sinon un bloc neutre.
+  static Widget _loadingFrame(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+  ) {
+    if (wasSynchronouslyLoaded || frame != null) return child;
+    return ColoredBox(color: AppTheme.backgroundCardElevated);
   }
 
   Widget _placeholder() => _MoodPlaceholder(

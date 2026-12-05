@@ -492,7 +492,7 @@ class BackupService {
     String two(int n) => n.toString().padLeft(2, '0');
     final stamp = '${d.year}${two(d.month)}${two(d.day)}_${two(d.hour)}${two(d.minute)}';
     final file = File('${dir.path}/aura_transfert_$stamp.json');
-    await file.writeAsString(jsonEncode(data.toJson()));
+    await file.writeAsString(await encodeAsync(data.toJson()));
     return file;
   }
 
@@ -510,6 +510,13 @@ class BackupService {
     }
     return _fromDecoded(decoded);
   }
+
+  /// Encode [json] en texte dans un isolate. Sérialiser toute la
+  /// bibliothèque d'un bloc sur le fil principal figeait l'interface (surtout
+  /// sur un téléphone d'entrée de gamme), et c'était fait deux fois par
+  /// sauvegarde : une pour comparer à la précédente, une pour écrire.
+  static Future<String> encodeAsync(Map<String, dynamic> json) =>
+      compute(_encodeJson, json);
 
   /// Comme [parse], mais le décodage JSON (long sur un gros fichier) se fait
   /// hors du fil principal pour ne pas figer l'interface.
@@ -694,3 +701,6 @@ class BackupService {
 
 /// Décodage JSON exécuté dans un isolate (voir [BackupService.parseAsync]).
 dynamic _decodeJson(String content) => jsonDecode(content);
+
+/// Encodage JSON exécuté dans un isolate (voir [BackupService.encodeAsync]).
+String _encodeJson(Map<String, dynamic> json) => jsonEncode(json);

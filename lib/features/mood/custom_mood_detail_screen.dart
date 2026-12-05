@@ -55,7 +55,7 @@ class _CustomMoodDetailScreenState extends ConsumerState<CustomMoodDetailScreen>
         children: [
           if (hasImage)
             MoodBackdrop(
-              image: CustomMoodImageView(moodId: mood.id, cacheWidth: 800),
+              image: CustomMoodImageView(moodId: mood.id, cacheWidth: 96),
               tint: color,
             ),
           SafeArea(
