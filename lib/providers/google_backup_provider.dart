@@ -216,7 +216,7 @@ class GoogleBackupController extends StateNotifier<GoogleBackupState> {
     try {
       final text = await _service.readText();
       if (text == null || text.trim().isEmpty) return null;
-      return BackupService.parse(text);
+      return await BackupService.parseAsync(text);
     } on BackupFormatException {
       rethrow;
     } catch (e) {
@@ -280,7 +280,7 @@ class GoogleBackupController extends StateNotifier<GoogleBackupState> {
         if (text != null && text.trim().isNotEmpty) {
           BackupData? remote;
           try {
-            remote = BackupService.parse(text);
+            remote = await BackupService.parseAsync(text);
           } catch (_) {
             remote = null; // Fichier illisible : on peut le remplacer.
           }

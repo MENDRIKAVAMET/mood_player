@@ -49,7 +49,8 @@ class _ClassifyProgressBannerState extends State<ClassifyProgressBanner>
         ),
         child: Row(
           children: [
-            AnimatedBuilder(
+            RepaintBoundary(
+              child: AnimatedBuilder(
               animation: _controller,
               builder: (context, child) {
                 final glow = 0.3 + (_controller.value * 0.5);
@@ -74,6 +75,7 @@ class _ClassifyProgressBannerState extends State<ClassifyProgressBanner>
                   ),
                 );
               },
+            ),
             ),
             const SizedBox(width: AppTheme.spacingM),
             Expanded(

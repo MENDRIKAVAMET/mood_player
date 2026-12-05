@@ -551,7 +551,11 @@ class AppTheme {
   // body/labels (stays neutral and legible at small sizes/high density).
   // ═══════════════════════════════════════════════════════════════
 
-  static TextStyle get displayLarge => GoogleFonts.spaceGrotesk(
+  // Styles de texte construits UNE fois (ce sont des constantes : les couleurs
+  // de texte ne changent pas avec le thème). Avant, chaque accès appelait
+  // GoogleFonts, ce qui se répétait des dizaines de fois par image pendant
+  // le défilement de la bibliothèque.
+  static final TextStyle displayLarge = GoogleFonts.spaceGrotesk(
     fontSize: 34,
     fontWeight: FontWeight.w700,
     color: textPrimary,
@@ -559,7 +563,7 @@ class AppTheme {
     height: 1.15,
   );
 
-  static TextStyle get displayMedium => GoogleFonts.spaceGrotesk(
+  static final TextStyle displayMedium = GoogleFonts.spaceGrotesk(
     fontSize: 28,
     fontWeight: FontWeight.w700,
     color: textPrimary,
@@ -567,7 +571,7 @@ class AppTheme {
     height: 1.2,
   );
 
-  static TextStyle get headlineLarge => GoogleFonts.spaceGrotesk(
+  static final TextStyle headlineLarge = GoogleFonts.spaceGrotesk(
     fontSize: 24,
     fontWeight: FontWeight.w700,
     color: textPrimary,
@@ -575,49 +579,49 @@ class AppTheme {
     height: 1.25,
   );
 
-  static TextStyle get headlineMedium => GoogleFonts.spaceGrotesk(
+  static final TextStyle headlineMedium = GoogleFonts.spaceGrotesk(
     fontSize: 20,
     fontWeight: FontWeight.w600,
     color: textPrimary,
     height: 1.3,
   );
 
-  static TextStyle get titleLarge => GoogleFonts.inter(
+  static final TextStyle titleLarge = GoogleFonts.inter(
     fontSize: 18,
     fontWeight: FontWeight.w600,
     color: textPrimary,
     height: 1.4,
   );
 
-  static TextStyle get titleMedium => GoogleFonts.inter(
+  static final TextStyle titleMedium = GoogleFonts.inter(
     fontSize: 16,
     fontWeight: FontWeight.w500,
     color: textPrimary,
     height: 1.4,
   );
 
-  static TextStyle get bodyLarge => GoogleFonts.inter(
+  static final TextStyle bodyLarge = GoogleFonts.inter(
     fontSize: 16,
     fontWeight: FontWeight.w400,
     color: textSecondary,
     height: 1.5,
   );
 
-  static TextStyle get bodyMedium => GoogleFonts.inter(
+  static final TextStyle bodyMedium = GoogleFonts.inter(
     fontSize: 14,
     fontWeight: FontWeight.w400,
     color: textSecondary,
     height: 1.5,
   );
 
-  static TextStyle get bodySmall => GoogleFonts.inter(
+  static final TextStyle bodySmall = GoogleFonts.inter(
     fontSize: 12,
     fontWeight: FontWeight.w400,
     color: textTertiary,
     height: 1.4,
   );
 
-  static TextStyle get labelLarge => GoogleFonts.inter(
+  static final TextStyle labelLarge = GoogleFonts.inter(
     fontSize: 14,
     fontWeight: FontWeight.w600,
     color: textPrimary,
@@ -625,7 +629,7 @@ class AppTheme {
     height: 1.4,
   );
 
-  static TextStyle get labelMedium => GoogleFonts.inter(
+  static final TextStyle labelMedium = GoogleFonts.inter(
     fontSize: 12,
     fontWeight: FontWeight.w500,
     color: textSecondary,
@@ -633,7 +637,7 @@ class AppTheme {
     height: 1.3,
   );
 
-  static TextStyle get labelSmall => GoogleFonts.inter(
+  static final TextStyle labelSmall = GoogleFonts.inter(
     fontSize: 10,
     fontWeight: FontWeight.w500,
     color: textTertiary,

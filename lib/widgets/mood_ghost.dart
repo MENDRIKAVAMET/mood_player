@@ -308,7 +308,10 @@ class _MoodGhostState extends State<MoodGhost> with TickerProviderStateMixin {
                   return Transform.scale(
                     scale: scale,
                     alignment: Alignment.bottomCenter,
-                    child: CustomPaint(
+                    // Calque à part : le fantôme se redessine à chaque image
+                    // sans entraîner le reste du lecteur.
+                    child: RepaintBoundary(
+                      child: CustomPaint(
                       size: Size(size, size * 1.4),
                       painter: _GhostPainter(
                         look: look,
@@ -316,6 +319,7 @@ class _MoodGhostState extends State<MoodGhost> with TickerProviderStateMixin {
                         t: widget.time ?? _loop.value,
                         playing: widget.playing,
                       ),
+                    ),
                     ),
                   );
                 },

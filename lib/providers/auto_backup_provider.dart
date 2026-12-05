@@ -127,7 +127,7 @@ class AutoBackupController extends StateNotifier<AutoBackupState> {
     if (uri == null) return null;
     final text = await _service.read(uri);
     if (text == null || text.trim().isEmpty) return null;
-    return BackupService.parse(text);
+    return BackupService.parseAsync(text);
   }
 
   /// Comme [readBackup], mais sans jamais lever d'erreur.

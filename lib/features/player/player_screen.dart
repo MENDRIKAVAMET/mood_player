@@ -996,6 +996,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       onTap: () {
         _togglePlayPause(isPlaying);
       },
+      // RepaintBoundary : la pulsation de 2 % ne fait plus redessiner la
+      // lueur floue (blur 28) à chaque image, seul le calque est agrandi.
+      child: RepaintBoundary(
       child: AnimatedContainer(
         duration: AppTheme.animNormal,
         width: AppTheme.btn(72),
@@ -1014,6 +1017,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           color: Colors.white,
           size: AppTheme.btn(40),
         ),
+      ),
       ),
     ).animate(onPlay: (controller) => isPlaying ? controller.repeat(reverse: true) : controller.stop())
       .scale(

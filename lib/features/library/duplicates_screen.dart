@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,11 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/header_actions.dart';
 import '../../widgets/track_artwork.dart';
+
+/// Détection lancée dans un isolate : sur une grosse bibliothèque, normaliser
+/// tous les titres (accents, regex) bloquait l'interface un bon moment.
+List<DuplicateGroup> _findDuplicatesInBackground(List<Track> tracks) =>
+    DuplicateFinder.find(tracks);
 
 /// Écran « Doublons » : liste les morceaux présents en plusieurs
 /// exemplaires, propose celui à garder (favori, déjà classé, hors dossiers
@@ -38,17 +44,36 @@ class _DuplicatesScreenState extends ConsumerState<DuplicatesScreen> {
     _scan();
   }
 
-  void _scan() {
+  bool _scanning = true;
+  int _scanToken = 0;
+
+  Future<void> _scan() async {
+    final token = ++_scanToken;
     final tracks = ref.read(trackProvider).tracks;
-    final groups = DuplicateFinder.find(tracks);
-    _groups = groups;
-    _keeperByGroup
-      ..clear()
-      ..addEntries([
-        for (var i = 0; i < groups.length; i++)
-          MapEntry(i, groups[i].suggestedKeeper.id),
-      ]);
-    _ignored.clear();
+    if (!_scanning) setState(() => _scanning = true);
+
+    final found = await compute(_findDuplicatesInBackground, tracks);
+    if (!mounted || token != _scanToken) return;
+
+    // L'isolate renvoie des copies : on remet les vrais morceaux de la
+    // bibliothèque (la fusion modifie le morceau gardé en place).
+    final byId = {for (final t in tracks) t.id: t};
+    final groups = [
+      for (final g in found)
+        DuplicateGroup([for (final t in g.tracks) byId[t.id] ?? t]),
+    ];
+
+    setState(() {
+      _groups = groups;
+      _keeperByGroup
+        ..clear()
+        ..addEntries([
+          for (var i = 0; i < groups.length; i++)
+            MapEntry(i, groups[i].suggestedKeeper.id),
+        ]);
+      _ignored.clear();
+      _scanning = false;
+    });
   }
 
   int get _toRemoveCount {
@@ -115,10 +140,8 @@ class _DuplicatesScreenState extends ConsumerState<DuplicatesScreen> {
         .mergeDuplicates(_buildResolutions());
     if (!mounted) return;
 
-    setState(() {
-      _busy = false;
-      _scan();
-    });
+    setState(() => _busy = false);
+    _scan();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -164,14 +187,16 @@ class _DuplicatesScreenState extends ConsumerState<DuplicatesScreen> {
                   AppHeaderButton(
                     icon: Icons.refresh_rounded,
                     tooltip: 'Relancer la détection',
-                    onTap: _busy ? null : () => setState(_scan),
+                    onTap: _busy ? null : _scan,
                   ),
                 ],
               ),
               Expanded(
-                child: _groups.isEmpty
-                    ? _buildEmpty()
-                    : _buildList(),
+                child: _scanning && _groups.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : _groups.isEmpty
+                        ? _buildEmpty()
+                        : _buildList(),
               ),
               if (_groups.isNotEmpty) _buildBottomBar(removeCount),
             ],

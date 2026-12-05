@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
+
 import 'package:path_provider/path_provider.dart';
 
 import '../models/track.dart';
@@ -506,6 +508,23 @@ class BackupService {
       throw const BackupFormatException(
           'Ce fichier n\'est pas un fichier de transfert Aura.');
     }
+    return _fromDecoded(decoded);
+  }
+
+  /// Comme [parse], mais le décodage JSON (long sur un gros fichier) se fait
+  /// hors du fil principal pour ne pas figer l'interface.
+  static Future<BackupData> parseAsync(String content) async {
+    final dynamic decoded;
+    try {
+      decoded = await compute(_decodeJson, content);
+    } catch (_) {
+      throw const BackupFormatException(
+          'Ce fichier n\'est pas un fichier de transfert Aura.');
+    }
+    return _fromDecoded(decoded);
+  }
+
+  static BackupData _fromDecoded(dynamic decoded) {
     if (decoded is! Map || decoded['app'] != appId) {
       throw const BackupFormatException(
           'Ce fichier n\'est pas un fichier de transfert Aura.');
@@ -531,7 +550,7 @@ class BackupService {
     } catch (_) {
       throw const BackupFormatException('Impossible de lire ce fichier.');
     }
-    return parse(content);
+    return parseAsync(content);
   }
 
   /// Applique [data] sur cet appareil, limité aux [categories] choisies.
@@ -672,3 +691,6 @@ class BackupService {
     return (onDevice: onDevice, skipped: skipped);
   }
 }
+
+/// Décodage JSON exécuté dans un isolate (voir [BackupService.parseAsync]).
+dynamic _decodeJson(String content) => jsonDecode(content);
