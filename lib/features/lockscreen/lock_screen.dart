@@ -65,9 +65,22 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   bool _notifAccess = true;
   double _dragDy = 0;
 
+  /// Taille de la carte de paroles : 0 petit, 1 moyen, 2 grand (mémorisée).
+  int _lyricsSize = 1;
+
+  /// Notification élargie (clé Android), une seule à la fois.
+  String? _expandedKey;
+
+  /// Notifications retirées par glissement : évite qu'elles réapparaissent
+  /// au prochain rafraîchissement avant qu'Android les ait annulées.
+  final Set<String> _dismissed = {};
+
   @override
   void initState() {
     super.initState();
+    LockScreenService.lyricsSize().then((v) {
+      if (mounted) setState(() => _lyricsSize = v);
+    });
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
@@ -91,10 +104,35 @@ class _LockScreenState extends ConsumerState<LockScreen> {
         ? await LockScreenService.notifications()
         : <LockNotification>[];
     if (!mounted) return;
+    // Une clé retirée côté Android n'a plus besoin d'être mémorisée.
+    _dismissed.retainAll(list.map((n) => n.key));
     setState(() {
       _notifAccess = status.notifAccess;
-      _notifs = list;
+      _notifs = list.where((n) => !_dismissed.contains(n.key)).toList();
     });
+  }
+
+  void _removeNotification(LockNotification n) {
+    _dismissed.add(n.key);
+    setState(() {
+      _notifs = _notifs.where((x) => x.key != n.key).toList();
+      if (_expandedKey == n.key) _expandedKey = null;
+    });
+    LockScreenService.dismissNotification(n.key);
+  }
+
+  void _setLyricsSize(int v) {
+    final size = v.clamp(0, 2).toInt();
+    if (size == _lyricsSize) return;
+    setState(() => _lyricsSize = size);
+    LockScreenService.setLyricsSize(size);
+  }
+
+  double _lyricsHeight(BuildContext context) {
+    const base = [160.0, 230.0, 340.0];
+    final cap = MediaQuery.sizeOf(context).height * 0.42;
+    final h = base[_lyricsSize];
+    return h > cap ? cap : h;
   }
 
   Track? _findTrack(MediaItem? media) {
@@ -139,11 +177,22 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                   children: [
                     _buildHeader(),
                     const SizedBox(height: AppTheme.spacingM),
-                    _buildNotifications(),
-                    const SizedBox(height: AppTheme.spacingM),
                     _buildTrackRow(media, track),
                     const SizedBox(height: AppTheme.spacingM),
-                    Expanded(child: _LyricsCard(track: track)),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: SizedBox(
+                        height: _lyricsHeight(context),
+                        child: _LyricsCard(
+                          track: track,
+                          size: _lyricsSize,
+                          onSize: _setLyricsSize,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.spacingM),
+                    Expanded(child: _buildNotifications()),
                     const SizedBox(height: AppTheme.spacingM),
                     _Progress(duration: media?.duration),
                     const SizedBox(height: AppTheme.spacingM),
@@ -175,7 +224,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 style: AppTheme.headlineLarge.copyWith(
                   fontSize: 44,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  color: AppTheme.textPrimary,
                   height: 1.05,
                 ),
               ),
@@ -194,30 +243,82 @@ class _LockScreenState extends ConsumerState<LockScreen> {
 
   Widget _buildNotifications() {
     if (!_notifAccess) {
-      return Text(
-        'Autorise l\u2019accès aux notifications dans Profil pour les voir ici.',
-        style: AppTheme.bodySmall.copyWith(color: AppTheme.textTertiary),
+      return Center(
+        child: Text(
+          'Autorise l’accès aux notifications dans Profil pour les voir ici.',
+          textAlign: TextAlign.center,
+          style: AppTheme.bodySmall.copyWith(color: AppTheme.textTertiary),
+        ),
       );
     }
     if (_notifs.isEmpty) return const SizedBox.shrink();
 
-    final shown = _notifs.take(3).toList();
-    final more = _notifs.length - shown.length;
+    // Seulement 2 notifications visibles ; les suivantes apparaissent quand
+    // on en supprime une.
+    final shown = _notifs.take(2).toList();
+    final count = _notifs.length;
+    final more = count - shown.length;
+    final hint = AppTheme.bodySmall.copyWith(color: AppTheme.textTertiary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final n in shown)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: _NotificationCard(n: n),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                more > 0
+                    ? '2 sur $count notifications'
+                    : '$count notification${count > 1 ? 's' : ''}',
+                style: hint,
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.arrow_back_rounded,
+                      size: 14, color: AppTheme.textTertiary),
+                  const SizedBox(width: 4),
+                  Text('glisse pour supprimer', style: hint),
+                ],
+              ),
+            ],
           ),
-        if (more > 0)
-          Center(
-            child: Text(
-              '+ $more autre${more > 1 ? 's' : ''} notification${more > 1 ? 's' : ''}',
-              style: AppTheme.bodySmall.copyWith(color: AppTheme.textTertiary),
-            ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: ListView.separated(
+            padding: EdgeInsets.zero,
+            itemCount: shown.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final n = shown[i];
+              return Dismissible(
+                key: ValueKey<String>(n.key),
+                direction: DismissDirection.endToStart,
+                onDismissed: (_) => _removeNotification(n),
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentError.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusL),
+                  ),
+                  child: Icon(Icons.delete_outline_rounded,
+                      color: AppTheme.accentError),
+                ),
+                child: _NotificationCard(
+                  n: n,
+                  expanded: _expandedKey == n.key,
+                  onTap: () => setState(() {
+                    _expandedKey = _expandedKey == n.key ? null : n.key;
+                  }),
+                  onRemove: () => _removeNotification(n),
+                ),
+              );
+            },
           ),
+        ),
       ],
     );
   }
@@ -255,7 +356,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: AppTheme.titleMedium.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: Colors.white,
+                  color: AppTheme.textPrimary,
                 ),
               ),
               Text(
@@ -278,7 +379,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
             ),
             child: Text(
               mood,
-              style: AppTheme.bodySmall.copyWith(color: Colors.white),
+              style: AppTheme.bodySmall.copyWith(color: AppTheme.textPrimary),
             ),
           ),
         ],
@@ -314,70 +415,148 @@ class _LockScreenState extends ConsumerState<LockScreen> {
 
 class _NotificationCard extends StatelessWidget {
   final LockNotification n;
+  final bool expanded;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
 
-  const _NotificationCard({required this.n});
+  const _NotificationCard({
+    required this.n,
+    required this.expanded,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   @override
   Widget build(BuildContext context) {
     final time = '${_two(n.time.hour)}:${_two(n.time.minute)}';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: AppTheme.cardDecoration,
-      child: Row(
-        children: [
-          Icon(Icons.notifications_rounded,
-              color: AppTheme.accentPrimary, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
+    final initial = n.app.isEmpty ? '?' : n.app.characters.first.toUpperCase();
+    final body = expanded ? n.long : n.text;
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: AppTheme.cardDecoration,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${n.app} \u00b7 $time',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      AppTheme.bodySmall.copyWith(color: AppTheme.textTertiary),
-                ),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      if (n.title.isNotEmpty)
-                        TextSpan(
-                          text: n.title,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentPrimary.withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        initial,
+                        style: AppTheme.bodyMedium.copyWith(
+                          color: AppTheme.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${n.app} · $time',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.bodySmall
+                                .copyWith(color: AppTheme.textTertiary),
                           ),
-                        ),
-                      if (n.title.isNotEmpty && n.text.isNotEmpty)
-                        const TextSpan(text: '  '),
-                      if (n.text.isNotEmpty)
-                        TextSpan(
-                          text: n.text,
-                          style: TextStyle(color: AppTheme.textSecondary),
-                        ),
-                    ],
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.bodySmall,
+                          if (n.title.isNotEmpty)
+                            Text(
+                              n.title,
+                              maxLines: expanded ? 3 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.bodyMedium.copyWith(
+                                color: AppTheme.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          if (body.isNotEmpty)
+                            Text(
+                              body,
+                              maxLines: expanded ? null : 1,
+                              overflow: expanded
+                                  ? TextOverflow.visible
+                                  : TextOverflow.ellipsis,
+                              style: AppTheme.bodySmall.copyWith(
+                                color: AppTheme.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: AppTheme.textTertiary,
+                    ),
+                  ],
                 ),
+                if (expanded)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, left: 46),
+                    child: TextButton.icon(
+                      onPressed: onRemove,
+                      icon: Icon(Icons.delete_outline_rounded,
+                          size: 18, color: AppTheme.accentPrimary),
+                      label: Text(
+                        'Supprimer',
+                        style: AppTheme.bodySmall.copyWith(
+                          color: AppTheme.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        backgroundColor:
+                            AppTheme.accentPrimary.withValues(alpha: 0.16),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Paroles du morceau en cours, en lecture seule : la ligne chantée est mise
-/// en valeur, avec celle d'avant et celle d'après. Aucune saisie possible.
+/// Paroles du morceau en cours, en lecture seule. La carte a trois tailles
+/// (S / M / L) : boutons en haut, ou glisser la poignée du bas. Plus la carte
+/// est grande, plus il y a de lignes visibles autour de la ligne chantée.
 class _LyricsCard extends ConsumerWidget {
   final Track? track;
+  final int size;
+  final ValueChanged<int> onSize;
 
-  const _LyricsCard({required this.track});
+  const _LyricsCard({
+    required this.track,
+    required this.size,
+    required this.onSize,
+  });
 
   int _activeIndex(List<LyricLine> lines, Duration position) {
     var idx = -1;
@@ -391,12 +570,91 @@ class _LyricsCard extends ConsumerWidget {
     return idx;
   }
 
+  Widget _sizeChip(String label, int value) {
+    final selected = size == value;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onSize(value),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 32),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.accentPrimary
+              : AppTheme.accentPrimary.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.bodySmall.copyWith(
+            color: selected ? AppTheme.textInverse : AppTheme.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _shell(Widget child) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       decoration: AppTheme.cardDecoration,
-      child: Center(child: child),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Text(
+                'PAROLES',
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.textTertiary,
+                  letterSpacing: 1,
+                ),
+              ),
+              const Spacer(),
+              _sizeChip('S', 0),
+              const SizedBox(width: 4),
+              _sizeChip('M', 1),
+              const SizedBox(width: 4),
+              _sizeChip('L', 2),
+            ],
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Center(child: child),
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragEnd: (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v > 200) onSize(size + 1);
+              if (v < -200) onSize(size - 1);
+            },
+            onTap: () => onSize(size >= 2 ? 0 : size + 1),
+            child: SizedBox(
+              height: 24,
+              width: double.infinity,
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.textTertiary.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -406,44 +664,48 @@ class _LyricsCard extends ConsumerWidget {
         style: AppTheme.bodyMedium.copyWith(color: AppTheme.textTertiary),
       );
 
-  Widget _threeLines(int idx, String? prev, String cur, String? next) {
-    final dim = AppTheme.bodyMedium.copyWith(
-      color: AppTheme.textTertiary,
-      height: 1.3,
-    );
+  /// Ligne active au centre ; selon la taille, 0 / 1 / 2 lignes avant et
+  /// 1 / 1 / 3 lignes après.
+  Widget _window(int idx, List<String> all) {
+    final before = const [0, 1, 2][size];
+    final after = const [1, 1, 3][size];
+    final from = (idx - before).clamp(0, all.length - 1).toInt();
+    final to = (idx + after).clamp(0, all.length - 1).toInt();
+
+    final children = <Widget>[];
+    for (var i = from; i <= to; i++) {
+      final distance = (i - idx).abs();
+      final active = i == idx;
+      children.add(
+        Padding(
+          padding: EdgeInsets.only(top: children.isEmpty ? 0 : 8),
+          child: Text(
+            all[i],
+            textAlign: TextAlign.center,
+            maxLines: active ? (size == 0 ? 2 : 3) : (size == 2 ? 1 : 2),
+            overflow: TextOverflow.ellipsis,
+            style: active
+                ? AppTheme.titleMedium.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                    height: 1.3,
+                  )
+                : AppTheme.bodyMedium.copyWith(
+                    color: AppTheme.textTertiary
+                        .withValues(alpha: distance >= 3 ? 0.55 : 1.0),
+                    height: 1.3,
+                  ),
+          ),
+        ),
+      );
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       child: Column(
         key: ValueKey<int>(idx),
         mainAxisSize: MainAxisSize.min,
-        children: [
-          if (prev != null)
-            Text(prev,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: dim),
-          if (prev != null) const SizedBox(height: 10),
-          Text(
-            cur,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.titleMedium.copyWith(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              height: 1.3,
-            ),
-          ),
-          if (next != null) const SizedBox(height: 10),
-          if (next != null)
-            Text(next,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: dim),
-        ],
+        children: children,
       ),
     );
   }
@@ -458,23 +720,20 @@ class _LyricsCard extends ConsumerWidget {
     final total = Duration(milliseconds: t.duration ?? 0);
 
     return lyrics.when(
-      loading: () => _shell(_hint('Recherche des paroles\u2026')),
+      loading: () => _shell(_hint('Recherche des paroles…')),
       error: (error, stack) => _shell(_hint('Paroles indisponibles.')),
       data: (r) {
         if (r.instrumental) return _shell(_hint('Morceau instrumental.'));
 
         final synced = r.synced;
         if (synced != null && synced.isNotEmpty) {
+          final texts = synced.map((l) => l.text).toList();
           final idx = _activeIndex(synced, position - r.offset);
           if (idx < 0) {
-            return _shell(_threeLines(-1, null, '\u266a', synced.first.text));
+            // Avant la première ligne : une note de musique fait office de ligne active.
+            return _shell(_window(0, ['♪', ...texts]));
           }
-          return _shell(_threeLines(
-            idx,
-            idx > 0 ? synced[idx - 1].text : null,
-            synced[idx].text,
-            idx + 1 < synced.length ? synced[idx + 1].text : null,
-          ));
+          return _shell(_window(idx, texts));
         }
 
         final plain = r.plain;
@@ -494,12 +753,7 @@ class _LyricsCard extends ConsumerWidget {
                 .floor()
                 .clamp(0, lines.length - 1)
                 .toInt();
-            return _shell(_threeLines(
-              idx,
-              idx > 0 ? lines[idx - 1] : null,
-              lines[idx],
-              idx + 1 < lines.length ? lines[idx + 1] : null,
-            ));
+            return _shell(_window(idx, lines));
           }
         }
 

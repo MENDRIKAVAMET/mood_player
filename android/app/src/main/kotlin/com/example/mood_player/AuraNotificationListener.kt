@@ -34,6 +34,14 @@ class AuraNotificationListener : NotificationListenerService() {
                 default
             }
 
+        /** Retire la notification du système (glissement sur l'écran Aura). */
+        fun dismiss(key: String) {
+            try {
+                instance?.cancelNotification(key)
+            } catch (_: Exception) {
+            }
+        }
+
         fun snapshot(context: Context): List<Map<String, Any?>> {
             val svc = instance ?: return emptyList()
             // L'utilisateur a désactivé les notifications sur l'écran verrouillé.
@@ -95,11 +103,16 @@ class AuraNotificationListener : NotificationListenerService() {
                     ?: extras?.getCharSequence(Notification.EXTRA_BIG_TEXT))
                     ?.toString() ?: ""
             if (title.isBlank() && text.isBlank()) return null
+            // Texte complet pour l'affichage élargi (BIG_TEXT si l'app en fournit un).
+            val long = if (masked) text else
+                extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                    ?.takeIf { it.isNotBlank() } ?: text
             return mapOf(
                 "key" to sbn.key,
                 "app" to appLabel(context, sbn),
                 "title" to title,
                 "text" to text,
+                "long" to long,
                 "time" to sbn.postTime
             )
         }

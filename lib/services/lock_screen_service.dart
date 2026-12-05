@@ -30,6 +30,9 @@ class LockNotification {
   final String app;
   final String title;
   final String text;
+
+  /// Texte complet (affichage élargi) ; identique à [text] si l'app n'en fournit pas.
+  final String long;
   final DateTime time;
 
   const LockNotification({
@@ -37,6 +40,7 @@ class LockNotification {
     required this.app,
     required this.title,
     required this.text,
+    required this.long,
     required this.time,
   });
 
@@ -46,6 +50,7 @@ class LockNotification {
       app: (m['app'] ?? '') as String,
       title: (m['title'] ?? '') as String,
       text: (m['text'] ?? '') as String,
+      long: (m['long'] ?? m['text'] ?? '') as String,
       time: DateTime.fromMillisecondsSinceEpoch(
         (m['time'] as num?)?.toInt() ?? 0,
       ),
@@ -141,6 +146,29 @@ class LockScreenService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Retire la notification du système (glissement sur l'écran Aura).
+  static Future<void> dismissNotification(String key) async {
+    try {
+      await _channel.invokeMethod<void>('dismissNotification', key);
+    } catch (_) {}
+  }
+
+  /// Taille de la carte de paroles : 0 petit, 1 moyen, 2 grand.
+  static Future<int> lyricsSize() async {
+    try {
+      return (await _channel.invokeMethod<int>('getLyricsSize') ?? 1)
+          .clamp(0, 2);
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  static Future<void> setLyricsSize(int value) async {
+    try {
+      await _channel.invokeMethod<void>('setLyricsSize', value);
+    } catch (_) {}
   }
 
   /// Android affiche lui-même son code / schéma / empreinte. Aura ne voit

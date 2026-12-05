@@ -24,6 +24,7 @@ object LockScreenController {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_PLAYING = "playing"
     private const val KEY_LAST_ACTIVE = "last_active"
+    private const val KEY_LYRICS_SIZE = "lyrics_size"
 
     // Après une pause, l'écran verrouillé Aura reste proposé encore 10 min.
     private const val GRACE_MS = 10 * 60 * 1000L
@@ -78,6 +79,14 @@ object LockScreenController {
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
+    }
+
+    /** Taille de la carte de paroles : 0 petit, 1 moyen (défaut), 2 grand. */
+    fun lyricsSize(context: Context): Int =
+        prefs(context).getInt(KEY_LYRICS_SIZE, 1).coerceIn(0, 2)
+
+    fun setLyricsSize(context: Context, value: Int) {
+        prefs(context).edit().putInt(KEY_LYRICS_SIZE, value.coerceIn(0, 2)).apply()
     }
 
     /** Appelé par Dart à chaque changement lecture / pause. */

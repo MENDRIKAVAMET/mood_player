@@ -426,6 +426,15 @@ class MainActivity : AudioServiceFragmentActivity() {
                     result.success(null)
                 }
                 "isLockActive" -> result.success(lockActive)
+                "dismissNotification" -> {
+                    (call.arguments as? String)?.let { AuraNotificationListener.dismiss(it) }
+                    result.success(null)
+                }
+                "getLyricsSize" -> result.success(LockScreenController.lyricsSize(this))
+                "setLyricsSize" -> {
+                    LockScreenController.setLyricsSize(this, (call.arguments as? Int) ?: 1)
+                    result.success(null)
+                }
                 "requestOverlay" -> {
                     try {
                         startActivity(
