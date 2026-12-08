@@ -9,10 +9,9 @@ import '../../models/track.dart';
 import '../../providers/auto_backup_provider.dart';
 import '../../providers/google_backup_provider.dart';
 import '../../providers/providers.dart';
-import '../../services/audio_handler.dart';
 import '../../services/ghost_bubble_service.dart';
 import '../../services/home_widget_service.dart';
-import '../../services/storage_service.dart';
+import '../../services/session_restore.dart';
 import '../../services/ui_gate.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/listen_reminder_host.dart';
@@ -164,48 +163,15 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
 
   /// Au premier lancement après un redémarrage du processus, recharge le
   /// morceau et la position sauvegardés (voir `persistPlaybackState` /
-  /// `onTaskRemoved` dans [MoodAudioHandler]) - sans démarrer la lecture,
+  /// `onTaskRemoved` dans `MoodAudioHandler`) - sans démarrer la lecture,
   /// l'utilisateur la relance lui-même.
   Future<void> _maybeRestoreSession(TrackState trackState) async {
     if (_sessionRestoreAttempted || trackState.isLoading) return;
     _sessionRestoreAttempted = true;
     if (trackState.tracks.isEmpty) return;
-
-    final saved = await StorageService().loadLastPlaybackState();
-    if (saved == null) return;
-
-    try {
-      final rawIds = saved['trackIds'] as List<dynamic>?;
-      final index = saved['index'] as int?;
-      final positionMs = saved['positionMs'] as int?;
-      if (rawIds == null || index == null || positionMs == null) return;
-      if (index < 0 || index >= rawIds.length) return;
-
-      final byId = {for (final t in trackState.tracks) t.id: t};
-      final restoredTracks = [
-        for (final id in rawIds) byId[id as int],
-      ];
-      // Un morceau supprimé depuis la dernière session ferait planter la
-      // reprise à un mauvais index : on renonce plutôt que de deviner.
-      if (restoredTracks.any((t) => t == null)) return;
-
-      final handler = await ref.read(audioHandlerProvider.future);
-      // L'utilisateur a déjà lancé un morceau pendant le chargement :
-      // on ne l'écrase pas.
-      if (handler.mediaItem.value != null) return;
-      await handler.restoreSession(
-        tracks: restoredTracks.cast<Track>(),
-        index: index,
-        position: Duration(milliseconds: positionMs),
-        shuffle: saved['shuffle'] as bool? ?? false,
-        repeatMode: PlayerRepeatMode.values.firstWhere(
-          (m) => m.name == saved['repeatMode'],
-          orElse: () => PlayerRepeatMode.off,
-        ),
-      );
-    } catch (_) {
-      // Pas grave : l'utilisateur repart juste sans reprise.
-    }
+    // Filet de sécurité : l'écran de démarrage a normalement déjà fait la
+    // reprise ; sans effet si un morceau est déjà chargé.
+    await restoreLastSession(ref, trackState.tracks);
   }
 
   /// Renvoie la tâche en arrière-plan (comme le bouton Accueil) au lieu

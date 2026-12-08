@@ -329,10 +329,23 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                   
                                 if (result.hasSynced) {
                                   return Consumer(
-                                    builder: (_, ref, _) => _buildSynced(
-                                        result,
-                                        ref.watch(currentPositionProvider),
-                                        moodColors.primary),
+                                    builder: (_, ref, _) {
+                                      // On ne surveille que l'index de la
+                                      // ligne active : la position change
+                                      // ~5 fois par seconde, mais les lignes
+                                      // ne sont reconstruites que lorsqu'on
+                                      // passe à la ligne suivante.
+                                      final lines = result.synced!;
+                                      final offset = _offset ?? result.offset;
+                                      final activeIndex = ref.watch(
+                                        currentPositionProvider.select(
+                                          (p) => _activeIndex(
+                                              lines, p - offset),
+                                        ),
+                                      );
+                                      return _buildSynced(result, activeIndex,
+                                          moodColors.primary);
+                                    },
                                   );
                                 }
                   
@@ -755,10 +768,9 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
   }
 
   /// Version karaoké : la ligne en cours est mise en valeur en entier.
-  Widget _buildSynced(LyricsResult result, Duration position, Color color) {
+  Widget _buildSynced(LyricsResult result, int activeIndex, Color color) {
     final lines = result.synced!;
     final offset = _offset ?? result.offset;
-    final activeIndex = _activeIndex(lines, position - offset);
 
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _maybeAutoScroll(activeIndex));
