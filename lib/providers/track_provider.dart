@@ -295,6 +295,13 @@ class TrackNotifier extends StateNotifier<TrackState> {
     _applyFilters();
   }
 
+  /// Affiche tout de suite la liste enregistrée. Faux si la base est vide.
+  Future<bool> showCachedTracks() async {
+    await _ensureFilterLoaded();
+    await _reloadQuietly();
+    return state.tracks.isNotEmpty;
+  }
+
   /// Scan the device's entire audio library (every format the OS indexes),
   /// merge the results into local storage (updating already-known tracks
   /// with fresh metadata/duration while preserving their mood

@@ -47,9 +47,6 @@ class EqualizerNotifier extends StateNotifier<EqualizerSettings> {
 
   Future<void> ensureLoaded() => _ready;
 
-  Future<void> setNormalizeVolume(bool value) =>
-      _commit(state.copyWith(normalizeVolume: value));
-
   Future<void> setCrossfadeSeconds(int seconds) => _commit(
         state.copyWith(
           crossfadeSeconds:
@@ -80,7 +77,6 @@ class EqualizerNotifier extends StateNotifier<EqualizerSettings> {
   Future<void> reset() => _commit(
         EqualizerSettings(
           enabled: state.enabled,
-          normalizeVolume: state.normalizeVolume,
           crossfadeSeconds: state.crossfadeSeconds,
         ),
       );

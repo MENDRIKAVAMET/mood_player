@@ -17,7 +17,6 @@ import 'lyrics_screen.dart';
 import '../../widgets/track_options_sheet.dart';
 import '../../widgets/mood_edit_sheet.dart';
 import '../../widgets/mood_aura_backdrop.dart';
-import '../../widgets/mood_ghost.dart';
 import '../../widgets/mood_image.dart';
 import '../../utils/app_error.dart';
 import '../share/track_share.dart';
@@ -363,7 +362,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               }
             } else {
               // Check if there's an existing queue
-              final currentQueue = handler.queue.value;
+              final currentQueue = handler.fullQueue;
               if (currentQueue.isNotEmpty) {
                 // Find the tapped track in queue and just play it
                 final index = currentQueue.indexWhere(
@@ -480,25 +479,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                     ),
                   ),
                 ),
-                // Fantôme d'humeur : petite mascotte posée en haut à droite,
-                // son visage suit l'ambiance du morceau en cours.
-                // Visible seulement quand les boutons sont cachés (il ne
-                // reste alors que l'image).
-                if (ref.watch(profileProvider.select((p) => p.ghostEnabled)))
-                  Positioned(
-                    right: AppTheme.spacingL,
-                    top: MediaQuery.of(context).padding.top + 150,
-                    child: IgnorePointer(
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 220),
-                        opacity: _controlsVisible ? 0 : 1,
-                        child: MoodGhost(
-                          mood: _displayTrack.mood,
-                          playing: isPlaying,
-                        ),
-                      ),
-                    ),
-                  ),
                 SafeArea(
                   child: Column(
                     children: [

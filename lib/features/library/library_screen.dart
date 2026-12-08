@@ -86,10 +86,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       // l'app, derrière l'écran de démarrage (StartupGate) : la liste est
       // donc prête dès le premier affichage. Les relances manuelles du scan
       // (tirer pour actualiser, menu) restent possibles.
-      //
-      // « Volume uniforme » : mesure les nouveaux morceaux (ne fait rien
-      // si la fonction est désactivée).
-      if (mounted) ref.read(loudnessProvider.notifier).analyzeLibrary();
       ref.read(customMoodProvider.notifier).loadMoods();
 
       // Démarre le suivi des écoutes réelles dès l'ouverture de l'app,

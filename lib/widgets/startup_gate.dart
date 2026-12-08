@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/providers.dart';
+import '../services/ui_gate.dart';
 import '../theme/app_theme.dart';
 
 /// Écran de démarrage de l'app : tant que la bibliothèque n'est pas scannée,
@@ -58,6 +59,23 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   }
 
   Future<void> _run() async {
+    // Bibliothèque déjà enregistrée : on l'affiche, et on scanne après.
+    final notifier = ref.read(trackProvider.notifier);
+    var cached = false;
+    try {
+      cached = await notifier
+          .showCachedTracks()
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+    if (!mounted) return;
+    if (cached) {
+      setState(() => _ready = true);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await UiGate.instance.idle();
+      if (mounted) await notifier.scanAndLoadTracks().catchError((Object _) {});
+      return;
+    }
+
     final minDone = Completer<void>();
     final scanDone = Completer<void>();
 

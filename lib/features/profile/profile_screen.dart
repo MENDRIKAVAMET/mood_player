@@ -236,22 +236,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     const SizedBox(height: AppTheme.spacingS),
 
-                    // Fantôme d'humeur
-                    _SettingTile(
-                      icon: Icons.emoji_emotions_rounded,
-                      title: 'Fantôme d\'humeur',
-                      subtitle: 'Une petite mascotte dans le lecteur dont '
-                          'l\'expression suit l\'ambiance du morceau.',
-                      trailing: Switch(
-                        value: profile.ghostEnabled,
-                        activeThumbColor: AppTheme.accentPrimary,
-                        onChanged: (value) => ref
-                            .read(profileProvider.notifier)
-                            .setGhostEnabled(value),
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.spacingS),
-
                     // Bulle flottante (fantôme par-dessus les autres apps)
                     const _BubbleTile(),
                     const SizedBox(height: AppTheme.spacingS),
@@ -260,9 +244,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     const LockScreenTile(),
                     const SizedBox(height: AppTheme.spacingS),
 
-                    // Volume uniforme
-                    _buildNormalizeCard(),
-                    const SizedBox(height: AppTheme.spacingM),
                     _buildCrossfadeCard(),
 
                     const SizedBox(height: AppTheme.spacingXL),
@@ -362,52 +343,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  /// Interrupteur « Volume uniforme » + avancement de l'analyse.
-  Widget _buildNormalizeCard() {
-    final enabled = ref.watch(equalizerProvider.select((s) => s.normalizeVolume));
-    final analysis = ref.watch(loudnessProvider);
-    return _SettingTile(
-      icon: Icons.volume_up_rounded,
-      title: 'Volume uniforme',
-      subtitle: 'Égalise le volume des morceaux : plus de musique '
-          'trop forte ou trop faible.',
-      trailing: Switch(
-        value: enabled,
-        activeThumbColor: AppTheme.accentPrimary,
-        onChanged: (value) async {
-          await ref.read(equalizerProvider.notifier).setNormalizeVolume(value);
-          if (value) {
-            ref.read(loudnessProvider.notifier).analyzeLibrary();
-          }
-        },
-      ),
-      footer: (enabled && analysis.running)
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: AppTheme.spacingM),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusFull),
-                  child: LinearProgressIndicator(
-                    minHeight: 6,
-                    value: analysis.total == 0
-                        ? null
-                        : analysis.done / analysis.total,
-                  ),
-                ),
-                const SizedBox(height: AppTheme.spacingXS),
-                Text(
-                  'Analyse de la bibliothèque : ${analysis.done} / ${analysis.total}'
-                  ' morceaux (une seule fois, en arrière-plan)',
-                  style: AppTheme.bodySmall
-                      .copyWith(color: AppTheme.textTertiary),
-                ),
-              ],
-            )
-          : null,
     );
   }
 

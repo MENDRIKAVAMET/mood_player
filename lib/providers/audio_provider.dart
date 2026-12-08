@@ -35,7 +35,8 @@ final playbackStateProvider = StreamProvider.autoDispose<PlaybackState>((ref) as
 // Queue provider
 final queueProvider = StreamProvider.autoDispose<List<MediaItem>>((ref) async* {
   final audioHandler = await ref.watch(audioHandlerProvider.future);
-  yield* audioHandler.queue;
+  yield audioHandler.fullQueue;
+  yield* audioHandler.fullQueueStream;
 });
 
 // Is playing provider

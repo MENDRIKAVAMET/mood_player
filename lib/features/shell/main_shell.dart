@@ -37,6 +37,9 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserver {
   int _index = 0;
+
+  /// Un onglet n'est construit qu'à sa première visite.
+  final Set<int> _visited = {0};
   StreamSubscription<(int, bool)>? _likeChangedSub;
   bool _sessionRestoreAttempted = false;
   Timer? _widgetTimer;
@@ -248,7 +251,12 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
             index: _index,
             children: [
               for (var i = 0; i < _screens.length; i++)
-                TickerMode(enabled: i == _index, child: _screens[i]),
+                TickerMode(
+                  enabled: i == _index,
+                  child: _visited.contains(i)
+                      ? _screens[i]
+                      : const SizedBox.shrink(),
+                ),
             ],
           ),
 
@@ -296,7 +304,10 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
           selectedIndex: _index,
           onDestinationSelected: (i) {
             if (i != _index) HapticFeedback.selectionClick();
-            setState(() => _index = i);
+            setState(() {
+              _index = i;
+              _visited.add(i);
+            });
           },
           backgroundColor: Colors.transparent,
           indicatorColor: AppTheme.accentPrimary.withValues(alpha: 0.26),

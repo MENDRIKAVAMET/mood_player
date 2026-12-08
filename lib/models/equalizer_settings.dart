@@ -45,10 +45,6 @@ class EqualizerSettings {
   /// Renforcement du volume (dB, 0 = désactivé).
   final double loudnessDb;
 
-  /// « Volume uniforme » : ajuste le volume de chaque morceau pour que
-  /// tous sonnent à peu près aussi fort.
-  final bool normalizeVolume;
-
   /// Fondu entre les morceaux : durée (secondes) de la baisse de volume à
   /// la fin d'un morceau et de la remontée au début du suivant. 0 = coupure
   /// nette, comme avant.
@@ -59,7 +55,6 @@ class EqualizerSettings {
     this.preset = 'Neutre',
     this.gains = const [],
     this.loudnessDb = 0,
-    this.normalizeVolume = false,
     this.crossfadeSeconds = 0,
   });
 
@@ -68,7 +63,6 @@ class EqualizerSettings {
     String? preset,
     List<double>? gains,
     double? loudnessDb,
-    bool? normalizeVolume,
     int? crossfadeSeconds,
   }) =>
       EqualizerSettings(
@@ -76,7 +70,6 @@ class EqualizerSettings {
         preset: preset ?? this.preset,
         gains: gains ?? this.gains,
         loudnessDb: loudnessDb ?? this.loudnessDb,
-        normalizeVolume: normalizeVolume ?? this.normalizeVolume,
         crossfadeSeconds: crossfadeSeconds ?? this.crossfadeSeconds,
       );
 
@@ -118,7 +111,6 @@ class EqualizerSettings {
         'preset': preset,
         'gains': gains,
         'loudnessDb': loudnessDb,
-        'normalizeVolume': normalizeVolume,
         'crossfadeSeconds': crossfadeSeconds,
       };
 
@@ -133,7 +125,6 @@ class EqualizerSettings {
         loudnessDb: ((j['loudnessDb'] as num?)?.toDouble() ?? 0)
             .clamp(0.0, maxLoudnessDb)
             .toDouble(),
-        normalizeVolume: j['normalizeVolume'] as bool? ?? false,
         crossfadeSeconds: ((j['crossfadeSeconds'] as num?)?.toInt() ?? 0)
             .clamp(0, maxCrossfadeSeconds),
       );

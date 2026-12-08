@@ -259,7 +259,6 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
       (_, next) => _onCurrentTrackChanged(next),
     );
     final moodColors = MoodColors.forMood(_track.mood);
-    final position = ref.watch(currentPositionProvider);
     final totalDuration = ref.watch(durationProvider).valueOrNull ??
         Duration(milliseconds: _track.duration ?? 0);
     final lyricsAsync = ref.watch(lyricsProvider(lyricsKeyFor(_track)));
@@ -329,11 +328,21 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                                 }
                   
                                 if (result.hasSynced) {
-                                  return _buildSynced(result, position, moodColors.primary);
+                                  return Consumer(
+                                    builder: (_, ref, _) => _buildSynced(
+                                        result,
+                                        ref.watch(currentPositionProvider),
+                                        moodColors.primary),
+                                  );
                                 }
                   
                                 if (result.plain != null && result.plain!.isNotEmpty) {
-                                  return _buildPlain(result.plain!, position, totalDuration);
+                                  return Consumer(
+                                    builder: (_, ref, _) => _buildPlain(
+                                        result.plain!,
+                                        ref.watch(currentPositionProvider),
+                                        totalDuration),
+                                  );
                                 }
                   
                                 return _EmptyState(
@@ -349,13 +358,15 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                           ),
                         ),
                 ),
-                _buildBottomPanel(
-                  position: position,
+                Consumer(
+                  builder: (_, ref, _) => _buildBottomPanel(
+                  position: ref.watch(currentPositionProvider),
                   total: totalDuration,
                   isPlaying: isPlaying,
                   hasText: hasText,
                   synced: synced,
                   color: moodColors.primary,
+                ),
                 ),
               ],
             ),

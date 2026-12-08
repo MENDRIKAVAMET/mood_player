@@ -7,7 +7,6 @@ import 'package:just_audio/just_audio.dart';
 import '../models/equalizer_settings.dart';
 import '../models/track.dart';
 import 'equalizer_service.dart';
-import 'loudness_service.dart';
 import 'storage_service.dart';
 import '../utils/app_error.dart';
 
@@ -44,9 +43,6 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   EqualizerSettings _eqSettings = const EqualizerSettings();
   int _eqApplyToken = 0;
 
-  /// Gain (dB) de « Volume uniforme » pour le morceau en cours.
-  double _normalizationGainDb = 0;
-
   // --- Fondu entre les morceaux ---------------------------------------
   // Fondu simple (pas de chevauchement) : le volume baisse sur les
   // dernières secondes d'un morceau et remonte au début du suivant. Le
@@ -82,6 +78,29 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   PlayerRepeatMode _repeatMode = PlayerRepeatMode.off;
   bool _shuffleMode = false;
   Timer? _persistTimer;
+
+  // La file complète reste côté Dart ; Android n'en reçoit qu'une fenêtre,
+  // sinon des milliers de morceaux traversent le canal natif d'un coup.
+  static const _androidQueueSize = 50;
+  final _fullQueueController = StreamController<List<MediaItem>>.broadcast();
+  List<MediaItem> get fullQueue => List.unmodifiable(_queue);
+  Stream<List<MediaItem>> get fullQueueStream => _fullQueueController.stream;
+
+  void _publishQueue() {
+    _fullQueueController.add(fullQueue);
+    _pushAndroidQueue();
+  }
+
+  void _pushAndroidQueue() {
+    final i = _queue.indexWhere((e) => e.id == mediaItem.value?.id);
+    final start =
+        math.max(0, math.min(i - 10, _queue.length - _androidQueueSize));
+    queue.add(_queue.skip(start).take(_androidQueueSize).toList());
+  }
+
+  void _followInAndroidQueue(String id) {
+    if (!queue.value.any((e) => e.id == id)) _pushAndroidQueue();
+  }
 
   /// Stream of repeat mode changes
   Stream<PlayerRepeatMode> get repeatModeStream => _repeatModeController.stream;
@@ -135,26 +154,6 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     } catch (_) {
       return null;
     }
-  }
-
-  /// Règle le volume du morceau [item] pour « Volume uniforme » : une
-  /// atténuation passe par le volume du lecteur, un renforcement (morceaux
-  /// calmes) par le renforçateur de volume Android, ajouté à celui de
-  /// l'égaliseur. Sans mesure connue pour ce morceau, rien n'est changé.
-  Future<void> _applyNormalization(MediaItem item) async {
-    var gainDb = 0.0;
-    if (_eqSettings.normalizeVolume) {
-      final key = LoudnessService.keyFor(
-        item.extras?['filePath'] as String?,
-        item.extras?['uri'] as String?,
-      );
-      final measured = await LoudnessService.measured(key);
-      if (measured != null) gainDb = LoudnessService.gainFor(measured);
-    }
-    _normalizationGainDb = gainDb;
-    _baseVolume = gainDb < 0 ? math.pow(10, gainDb / 20).toDouble() : 1.0;
-    await _applyVolume();
-    if (Platform.isAndroid) unawaited(_syncLoudnessEnhancer());
   }
 
   /// Envoie au lecteur le volume de fond multiplié par le facteur de fondu.
@@ -217,14 +216,10 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     unawaited(_applyVolume());
   }
 
-  /// Renforcement total (égaliseur + volume uniforme) du renforçateur de
-  /// volume Android.
+  /// Applique le renforcement de l'égaliseur au renforçateur Android.
   Future<void> _syncLoudnessEnhancer() async {
     try {
-      final eqBoost = _eqSettings.enabled ? _eqSettings.loudnessDb : 0.0;
-      final normBoost =
-          _eqSettings.normalizeVolume ? math.max(0.0, _normalizationGainDb) : 0.0;
-      final total = eqBoost + normBoost;
+      final total = _eqSettings.enabled ? _eqSettings.loudnessDb : 0.0;
       await _loudness.setEnabled(total > 0);
       await _loudness.setTargetGain(total);
     } catch (e) {
@@ -247,10 +242,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _fadeInActive = false;
       _fadeFactor = 1.0;
     }
-    // « Volume uniforme » activé/désactivé : s'applique tout de suite au
-    // morceau en cours.
-    final current = mediaItem.value;
-    if (current != null) await _applyNormalization(current);
+    await _applyVolume();
     if (!Platform.isAndroid) return;
     final token = ++_eqApplyToken;
     try {
@@ -364,7 +356,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final queueIndex = _queue.indexWhere((item) => item.id == current.id);
     if (queueIndex >= 0) {
       _queue[queueIndex] = updatedItem;
-      queue.add(List.unmodifiable(_queue));
+      _publishQueue();
     }
 
     _pushControls();
@@ -394,7 +386,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final queueIndex = _queue.indexWhere((item) => item.id == id);
     if (queueIndex >= 0) {
       _queue[queueIndex] = withLiked(_queue[queueIndex]);
-      queue.add(List.unmodifiable(_queue));
+      _publishQueue();
     }
     final originalIndex = _originalQueue.indexWhere((item) => item.id == id);
     if (originalIndex >= 0) {
@@ -555,11 +547,11 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> persistPlaybackState() async {
     final current = mediaItem.value;
     if (current == null) return;
-    final index = queue.value.indexWhere((e) => e.id == current.id);
+    final index = _queue.indexWhere((e) => e.id == current.id);
     if (index < 0) return;
 
     final trackIds = <int>[];
-    for (final item in queue.value) {
+    for (final item in _queue) {
       final id = int.tryParse(item.id);
       if (id == null) return; // File incohérente : on n'écrit rien de faux.
       trackIds.add(id);
@@ -592,7 +584,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _originalQueue
       ..clear()
       ..addAll(_queue);
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
 
     _shuffleMode = shuffle;
     _shuffleModeController.add(shuffle);
@@ -601,6 +593,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     final item = _queue[index];
     mediaItem.add(item);
+    _followInAndroidQueue(item.id);
 
     final uri = item.extras?['uri'] as String?;
     final filePath = item.extras?['filePath'] as String?;
@@ -613,7 +606,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       } else {
         duration = await _player.setFilePath(filePath!);
       }
-      await _applyNormalization(item);
+      await _applyVolume();
       if (duration != null) mediaItem.add(item.copyWith(duration: duration));
 
       await _player.seek(position);
@@ -693,7 +686,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _queue.insert(0, currentTrack);
     }
     
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
   }
 
   /// Restore original queue order
@@ -719,53 +712,53 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       }
     }
     
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
   }
 
   @override
   Future<void> skipToNext() async {
-    final currentIndex = queue.value.indexWhere(
+    final currentIndex = _queue.indexWhere(
       (item) => item.id == mediaItem.value?.id,
     );
     
     int nextIndex = currentIndex + 1;
     
-    if (nextIndex >= queue.value.length) {
-      if (_repeatMode == PlayerRepeatMode.all && queue.value.isNotEmpty) {
+    if (nextIndex >= _queue.length) {
+      if (_repeatMode == PlayerRepeatMode.all && _queue.isNotEmpty) {
         nextIndex = 0; // Wrap to beginning
       } else {
         return; // End of queue
       }
     }
     
-    final nextItem = queue.value[nextIndex];
+    final nextItem = _queue[nextIndex];
     await _playMediaItem(nextItem);
   }
 
   @override
   Future<void> skipToPrevious() async {
-    final currentIndex = queue.value.indexWhere(
+    final currentIndex = _queue.indexWhere(
       (item) => item.id == mediaItem.value?.id,
     );
     
     int prevIndex = currentIndex - 1;
     
     if (prevIndex < 0) {
-      if (_repeatMode == PlayerRepeatMode.all && queue.value.isNotEmpty) {
-        prevIndex = queue.value.length - 1; // Wrap to end
+      if (_repeatMode == PlayerRepeatMode.all && _queue.isNotEmpty) {
+        prevIndex = _queue.length - 1; // Wrap to end
       } else {
         return; // Beginning of queue
       }
     }
     
-    final previousItem = queue.value[prevIndex];
+    final previousItem = _queue[prevIndex];
     await _playMediaItem(previousItem);
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
-    if (index >= 0 && index < queue.value.length) {
-      final item = queue.value[index];
+    if (index >= 0 && index < _queue.length) {
+      final item = _queue[index];
       await _playMediaItem(item);
     }
   }
@@ -787,7 +780,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // Add to queue if not already present
     if (!_queue.contains(mediaItem)) {
       _queue.add(mediaItem);
-      queue.add(List.unmodifiable(_queue));
+      _publishQueue();
     }
     
     // Play the track
@@ -806,7 +799,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _originalQueue.clear();
     _originalQueue.addAll(_queue);
     
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
     
     // Play the track at the given index
     final mediaItem = _queue[index];
@@ -823,7 +816,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       }
     }
     
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
   }
 
   /// Insère [track] juste après le morceau en cours de lecture, pour une
@@ -846,7 +839,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _queue.add(item);
     }
 
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
   }
 
   /// Retire de la file les morceaux d'[ids] situés APRÈS le morceau en
@@ -869,14 +862,14 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _queue
       ..clear()
       ..addAll(kept);
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
   }
 
   /// Clear the queue
   Future<void> clearQueue() async {
     await _player.stop();
     _queue.clear();
-    queue.add([]);
+    _publishQueue();
     mediaItem.add(null);
   }
 
@@ -892,7 +885,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _queue.removeAt(index);
 
     // Update the queue stream
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
 
     // If the removed item was playing, play the next one or stop
     if (wasPlaying) {
@@ -925,17 +918,19 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _queue.insert(newIndex, item);
 
     // Update the queue stream
-    queue.add(List.unmodifiable(_queue));
+    _publishQueue();
 
     // If the moved item is the currently playing track, update the reference
     if (wasPlayingId == item.id) {
       mediaItem.add(item);
+    _followInAndroidQueue(item.id);
     }
   }
 
   /// Play a specific media item
   Future<void> _playMediaItem(MediaItem item) async {
     mediaItem.add(item);
+    _followInAndroidQueue(item.id);
 
     final uri = item.extras?['uri'] as String?;
     final filePath = item.extras?['filePath'] as String?;
@@ -998,7 +993,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       return;
     }
 
-    await _applyNormalization(item);
+    await _applyVolume();
 
     // Reflect the real duration on the media item as soon as it's known,
     // so the UI (queue, notification) has it immediately rather than
@@ -1027,8 +1022,8 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (cover.startsWith('http://') || cover.startsWith('https://')) {
       return Uri.tryParse(cover);
     }
-    final file = File(cover);
-    return file.existsSync() ? Uri.file(cover) : null;
+    // Pas de test disque : le chemin vient du cache des pochettes.
+    return Uri.file(cover);
   }
 
   MediaItem _trackToMediaItem(Track track) {
@@ -1079,6 +1074,7 @@ class MoodAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _repeatModeController.close();
     await _shuffleModeController.close();
     await _likeChangedController.close();
+    await _fullQueueController.close();
     await _player.dispose();
   }
 }
