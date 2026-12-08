@@ -50,12 +50,16 @@ class EqualizerSettings {
   /// nette, comme avant.
   final int crossfadeSeconds;
 
+  /// Normalisation du volume : égalise le niveau sonore entre les morceaux.
+  final bool normalizeVolume;
+
   const EqualizerSettings({
     this.enabled = false,
     this.preset = 'Neutre',
     this.gains = const [],
     this.loudnessDb = 0,
     this.crossfadeSeconds = 0,
+    this.normalizeVolume = false,
   });
 
   EqualizerSettings copyWith({
@@ -64,6 +68,7 @@ class EqualizerSettings {
     List<double>? gains,
     double? loudnessDb,
     int? crossfadeSeconds,
+    bool? normalizeVolume,
   }) =>
       EqualizerSettings(
         enabled: enabled ?? this.enabled,
@@ -71,6 +76,7 @@ class EqualizerSettings {
         gains: gains ?? this.gains,
         loudnessDb: loudnessDb ?? this.loudnessDb,
         crossfadeSeconds: crossfadeSeconds ?? this.crossfadeSeconds,
+        normalizeVolume: normalizeVolume ?? this.normalizeVolume,
       );
 
   /// Interpolation linéaire de [source] sur [count] points.
@@ -112,6 +118,7 @@ class EqualizerSettings {
         'gains': gains,
         'loudnessDb': loudnessDb,
         'crossfadeSeconds': crossfadeSeconds,
+        'normalizeVolume': normalizeVolume,
       };
 
   factory EqualizerSettings.fromJson(Map<String, dynamic> j) =>
@@ -127,5 +134,6 @@ class EqualizerSettings {
             .toDouble(),
         crossfadeSeconds: ((j['crossfadeSeconds'] as num?)?.toInt() ?? 0)
             .clamp(0, maxCrossfadeSeconds),
+        normalizeVolume: j['normalizeVolume'] as bool? ?? false,
       );
 }
