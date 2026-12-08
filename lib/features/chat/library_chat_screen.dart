@@ -11,6 +11,7 @@ import '../../services/groq_service.dart';
 import '../../services/library_chat_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/playback_navigation.dart';
+import '../../utils/dialog_controller.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/header_actions.dart';
 import '../../widgets/track_artwork.dart';
@@ -455,6 +456,7 @@ class _TracksCard extends ConsumerWidget {
         ],
       ),
     );
+    disposeAfterDialog(controller);
     if (name == null || name.isEmpty) return;
 
     try {

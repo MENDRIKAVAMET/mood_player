@@ -6,6 +6,7 @@ import '../../providers/mood_journal_provider.dart';
 import '../../services/mood_journal_service.dart';
 import '../../models/track.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/dialog_controller.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/feeling_widgets.dart';
 import '../../widgets/mood_check_in_card.dart';
@@ -71,10 +72,10 @@ class MoodJournalScreen extends ConsumerWidget {
         ],
       ),
     );
+    final note = controller.text;
+    disposeAfterDialog(controller);
     if (saved != true) return;
-    await ref
-        .read(moodJournalProvider.notifier)
-        .add(feeling, note: controller.text);
+    await ref.read(moodJournalProvider.notifier).add(feeling, note: note);
   }
 
   Widget _sectionTitle(String text) => Padding(

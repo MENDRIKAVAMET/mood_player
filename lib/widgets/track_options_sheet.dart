@@ -6,6 +6,7 @@ import '../features/track/rename_track_screen.dart';
 import '../providers/providers.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_error.dart';
+import '../utils/dialog_controller.dart';
 import '../features/share/track_share.dart';
 
 /// Shows the "..." options sheet for a single [track]. Shared between
@@ -330,6 +331,7 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
       ),
     );
 
+    disposeAfterDialog(controller);
     if (name == null || name.isEmpty) return;
 
     final storage = ref.read(storageServiceProvider);

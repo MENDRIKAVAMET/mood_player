@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/custom_mood.dart';
 import '../theme/app_theme.dart';
 import '../theme/mood_icons.dart';
+import '../utils/dialog_controller.dart';
 
 /// Clés proposées dans le sélecteur, dans l'ordre d'affichage.
 const List<String> kMoodIconChoices = [
@@ -170,5 +171,5 @@ Future<(String name, String icon, int colorValue)?> showMoodEditorDialog(
         },
       );
     },
-  );
+  ).whenComplete(() => disposeAfterDialog(controller));
 }

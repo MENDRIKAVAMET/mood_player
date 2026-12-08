@@ -8,6 +8,7 @@ import '../../widgets/track_artwork.dart';
 import '../../providers/providers.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/dialog_controller.dart';
 import 'add_to_queue_screen.dart';
 import '../../widgets/app_header.dart';
 import '../../widgets/header_actions.dart';
@@ -589,8 +590,10 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
           ),
         ],
       ),
-    );
-  }  Future<void> _savePlaylist(String name) async {
+    ).whenComplete(() => disposeAfterDialog(nameController));
+  }
+
+  Future<void> _savePlaylist(String name) async {
     if (name.trim().isEmpty) return;
     
     Navigator.pop(context); // Close dialog

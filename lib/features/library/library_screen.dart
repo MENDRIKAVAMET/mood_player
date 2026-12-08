@@ -289,7 +289,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       }
     });
 
-    final trackState = ref.watch(trackProvider);
+    // On ne s'abonne qu'aux champs réellement affichés par cet écran. Les
+    // autres changements de l'état (progression du classement, erreur,
+    // recherche gérée localement...) ne reconstruisent donc plus toute la
+    // liste. Les valeurs (tracks, filteredTracks...) sont des listes
+    // remplacées à chaque mise à jour : leur identité suffit à détecter un
+    // changement. La progression du classement est suivie à part, dans le
+    // bandeau lui-même (voir `_ClassifyBanner`).
+    ref.watch(trackProvider.select((s) => (
+          s.tracks,
+          s.filteredTracks,
+          s.isLoading,
+          s.sortOption,
+          s.minDurationSeconds,
+          s.isClassifying,
+        )));
+    final trackState = ref.read(trackProvider);
     // Seul l'id compte ici : évite de reconstruire la liste à chaque mise à
     // jour des métadonnées du morceau en cours.
     final currentId =
@@ -376,10 +391,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                               SliverToBoxAdapter(
                                 child: KeyedSubtree(
                                   key: _bannerKey,
-                                  child: ClassifyProgressBanner(
-                                    progress: trackState.classifyProgress!,
-                                    total: trackState.classifyTotal!,
-                                  ),
+                                  child: const _ClassifyBanner(),
                                 ),
                               ),
 
@@ -1536,5 +1548,21 @@ class _LibraryActionButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Bandeau de progression du classement, isolé : c'est lui seul qui suit
+/// `classifyProgress` / `classifyTotal`, pour que chaque avancée du
+/// classement ne reconstruise pas toute la bibliothèque.
+class _ClassifyBanner extends ConsumerWidget {
+  const _ClassifyBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (progress, total) = ref.watch(
+      trackProvider.select((s) => (s.classifyProgress, s.classifyTotal)),
+    );
+    if (progress == null || total == null) return const SizedBox.shrink();
+    return ClassifyProgressBanner(progress: progress, total: total);
   }
 }
