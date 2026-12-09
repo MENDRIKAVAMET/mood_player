@@ -21,7 +21,8 @@ class JamendoTrack {
 }
 
 class JamendoService {
-  static const _clientId = String.fromEnvironment('JAMENDO_CLIENT_ID');
+  static const _clientId =
+      String.fromEnvironment('JAMENDO_CLIENT_ID', defaultValue: '329f97d9');
   static const _files = MethodChannel('com.example.mood_player/files');
   final _dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 15),
@@ -30,12 +31,13 @@ class JamendoService {
   bool get configured => _clientId.isNotEmpty;
 
   /// [tag] : recherche par ambiance (tags Jamendo en anglais).
-  Future<List<JamendoTrack>> search(String query, {bool tag = false}) async {
+  Future<List<JamendoTrack>> search(String query, {bool tag = false, int offset = 0}) async {
     final res = await _dio.get('https://api.jamendo.com/v3.0/tracks/',
         queryParameters: {
           'client_id': _clientId,
           'format': 'json',
           'limit': 25,
+          'offset': offset,
           'include': 'licenses',
           tag ? 'fuzzytags' : 'search': query,
           if (tag) 'order': 'popularity_total',

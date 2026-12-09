@@ -14,6 +14,10 @@ class OnlineSuggestion {
 class OnlineDiscoveryService {
   OnlineDiscoveryService(this._groq);
   final GroqService _groq;
+  /// Déjà proposées depuis le dernier reset (clé normalisée -> « Artiste - Titre »).
+  final Map<String, String> proposed = {};
+  void reset() => proposed.clear();
+
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 10),
     receiveTimeout: const Duration(seconds: 15),
@@ -48,10 +52,10 @@ class OnlineDiscoveryService {
       {
         'role': 'system',
         'content': 'Tu recommandes de la musique. Réponds en JSON : '
-            '{"songs":[{"title":"","artist":"","reason":""}]}. Donne 12 chansons '
+            '{"songs":[{"title":"","artist":"","reason":""}]}. Donne 15 chansons '
             'réelles qui collent à la demande (ambiance, moment, situation). '
             'Inspire-toi des langues et styles des goûts sans les reproposer. '
-            'reason : en français, 12 mots maximum.'
+            'reason : en français, 12 mots maximum.${proposed.isEmpty ? '' : ' N\'en repropose AUCUNE de cette liste :\n${proposed.values.join('\n')}'}'
       },
       {'role': 'user', 'content': 'Demande : $clean\nGoûts :\n$taste'},
     ], maxTokens: 2000);
@@ -59,17 +63,19 @@ class OnlineDiscoveryService {
     final songs = (jsonDecode(raw) as Map)['songs'] as List? ?? const [];
     final owned =
         library.map((t) => _norm('${t.artist} ${t.title}')).toList();
-    final seen = <String>{};
 
     for (final s in songs.whereType<Map>()) {
       final title = _norm('${s['title'] ?? ''}');
       final artist = _norm('${s['artist'] ?? ''}');
-      if (title.isEmpty || artist.isEmpty || !seen.add('$artist|$title')) {
+      if (title.isEmpty || artist.isEmpty || proposed.containsKey('$artist|$title')) {
         continue;
       }
+      proposed['$artist|$title'] = '${s['artist']} - ${s['title']}';
       if (owned.any((o) => o.contains(title) && o.contains(artist))) continue;
 
-      final res = await _dio.get<String>(
+      final Response<String> res;
+      try {
+        res = await _dio.get<String>(
         'https://itunes.apple.com/search',
         queryParameters: {
           'term': '$artist $title',
@@ -79,6 +85,9 @@ class OnlineDiscoveryService {
         },
         options: Options(responseType: ResponseType.plain),
       );
+      } on DioException {
+        return; // iTunes limite le débit : on garde ce qu'on a déjà.
+      }
       final results = (jsonDecode(res.data!) as Map)['results'] as List;
       for (final r in results.whereType<Map>()) {
         if (r['previewUrl'] == null ||

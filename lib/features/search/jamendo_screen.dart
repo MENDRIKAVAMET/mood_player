@@ -26,6 +26,9 @@ class _State extends ConsumerState<JamendoScreen> {
   String? _playing;
   JamendoTrack? _downloading;
   double _progress = 0;
+  String _query = '';
+  bool _tag = false;
+  bool _hasMore = false;
   bool _loading = false;
   int _request = 0;
 
@@ -38,24 +41,29 @@ class _State extends ConsumerState<JamendoScreen> {
   void _say(String text) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _search(String query, {bool tag = false}) async {
+  Future<void> _search(String query,
+      {bool tag = false, bool more = false}) async {
     if (query.trim().isEmpty) return;
     if (!_service.configured) {
       setState(() => _message = 'JAMENDO_CLIENT_ID manquant dans le build.');
       return;
     }
+    _query = query.trim();
+    _tag = tag;
     final request = ++_request;
     setState(() => _loading = true);
     var items = <JamendoTrack>[];
     var message = 'Aucun résultat';
     try {
-      items = await _service.search(query.trim(), tag: tag);
+      items = await _service.search(_query,
+          tag: _tag, offset: more ? _items.length : 0);
     } catch (_) {
       message = 'Recherche impossible. Vérifie la connexion.';
     }
     if (!mounted || request != _request) return;
     setState(() {
-      _items = items;
+      _items = more ? [..._items, ...items] : items;
+      _hasMore = items.length == 25;
       _message = message;
       _loading = false;
     });
@@ -126,8 +134,20 @@ class _State extends ConsumerState<JamendoScreen> {
               child: _items.isEmpty
                   ? Center(child: Text(_message))
                   : ListView.builder(
-                      itemCount: _items.length,
+                      itemCount: _items.length + (_hasMore ? 1 : 0),
                       itemBuilder: (context, i) {
+                        if (i == _items.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(AppTheme.spacingL),
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.expand_more_rounded),
+                              label: const Text('Voir plus'),
+                              onPressed: _loading
+                                  ? null
+                                  : () => _search(_query, tag: _tag, more: true),
+                            ),
+                          );
+                        }
                         final t = _items[i];
                         return ListTile(
                           leading: Image.network(t.image,

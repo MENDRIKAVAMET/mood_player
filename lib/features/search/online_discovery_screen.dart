@@ -23,6 +23,8 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
   final _input = TextEditingController();
   final _player = AudioPlayer();
   final _items = <OnlineSuggestion>[];
+  late final OnlineDiscoveryService _service;
+  String _query = '';
   StreamSubscription<OnlineSuggestion>? _search;
   String? _playing;
   String _message = 'Décris ton envie : « solitude un soir de pluie »';
@@ -31,6 +33,7 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
   @override
   void initState() {
     super.initState();
+    _service = OnlineDiscoveryService(ref.read(groqServiceProvider));
     _player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed && mounted) {
         setState(() => _playing = null);
@@ -51,14 +54,18 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
     super.dispose();
   }
 
-  Future<void> _run(String query) async {
+  Future<void> _run(String query, {bool more = false}) async {
     if (query.trim().isEmpty) return;
     await _search?.cancel();
-    await _player.stop();
+    if (!more) await _player.stop();
     if (!mounted) return;
+    if (!more) _service.reset();
+    _query = query.trim();
     setState(() {
-      _items.clear();
-      _playing = null;
+      if (!more) {
+        _items.clear();
+        _playing = null;
+      }
       _loading = true;
     });
     void end(String message) {
@@ -69,14 +76,14 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
       });
     }
 
-    _search = OnlineDiscoveryService(ref.read(groqServiceProvider))
+    _search = _service
         .discover(query.trim(), ref.read(trackProvider).tracks,
             ref.read(playbackStatsProvider))
         .listen(
           (item) => setState(() => _items.add(item)),
           onError: (_) => end('Recherche interrompue. Vérifie la connexion '
               'et réessaie dans une minute.'),
-          onDone: () => end('Rien de vérifiable. Reformule ta demande.'),
+          onDone: () => end('Rien de trouvé. Reformule, ou réessaie dans une minute.'),
           cancelOnError: true,
         );
   }
@@ -143,8 +150,20 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
                       child: Text(_loading ? 'Recherche…' : _message,
                           textAlign: TextAlign.center))
                   : ListView.builder(
-                      itemCount: _items.length,
+                      itemCount: _items.length + 1,
                       itemBuilder: (context, i) {
+                        if (i == _items.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(AppTheme.spacingL),
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.expand_more_rounded),
+                              label: const Text('Voir plus'),
+                              onPressed: _loading
+                                  ? null
+                                  : () => _run(_query, more: true),
+                            ),
+                          );
+                        }
                         final s = _items[i];
                         return ListTile(
                           leading: Image.network(s.artworkUrl,

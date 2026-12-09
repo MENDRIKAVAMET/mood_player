@@ -162,6 +162,15 @@ class ListenHistoryNotifier extends StateNotifier<ListenHistoryState> {
         final reminder = ListenReminder(event, kind);
         if (state.shown.contains(reminder.key)) continue;
         if (!all && !reminder.skipsWhilePlaying) continue;
+        if (!_isFirstOfDay(reminder)) {
+          // Programmé par une ancienne version : on le retire du système
+          // (sauf si un rappel retenu partage son identifiant).
+          if (reminder.scheduledAt.isAfter(now) &&
+              !_winnerIds.contains(reminder.notificationId)) {
+            await ReminderNotificationService.cancel(reminder.notificationId);
+          }
+          continue;
+        }
 
         final upcoming = reminder.scheduledAt.isAfter(now);
         // Lu à chaque tour : l'état peut changer pendant la boucle.
@@ -272,6 +281,36 @@ class ListenHistoryNotifier extends StateNotifier<ListenHistoryState> {
     }
   }
 
+  // Un seul rappel par jour et par type (hier, semaine, mois...) : celui de la
+  // première écoute de la journée concernée. Sans ça, chaque écoute d'un même
+  // morceau finit par déclencher sa propre notification un mois plus tard.
+  List<ListenEvent>? _winnersFor;
+  Set<String> _winnerKeys = {};
+  Set<int> _winnerIds = {};
+
+  bool _isFirstOfDay(ListenReminder r) {
+    if (!identical(_winnersFor, state.events)) {
+      final best = <String, ListenReminder>{};
+      for (final e in state.events) {
+        for (final k in ReminderKind.values) {
+          final c = ListenReminder(e, k);
+          final s = c.scheduledAt;
+          final day = '${k.name}:${s.year}-${s.month}-${s.day}';
+          final cur = best[day];
+          if (cur == null ||
+              s.isBefore(cur.scheduledAt) ||
+              (s == cur.scheduledAt && e.id < cur.event.id)) {
+            best[day] = c;
+          }
+        }
+      }
+      _winnerKeys = {for (final c in best.values) c.key};
+      _winnerIds = {for (final c in best.values) c.notificationId};
+      _winnersFor = state.events;
+    }
+    return _winnerKeys.contains(r.key);
+  }
+
   /// Rappels proposables maintenant (heure atteinte, depuis moins d'une
   /// heure, jamais présentés), plus ceux qui arrivent dans les 45 s : ces
   /// derniers servent à annuler leur notification quand l'app est ouverte.
@@ -281,6 +320,7 @@ class ListenHistoryNotifier extends StateNotifier<ListenHistoryState> {
       for (final kind in ReminderKind.values) {
         final reminder = ListenReminder(event, kind);
         if (state.shown.contains(reminder.key)) continue;
+        if (!_isFirstOfDay(reminder)) continue;
         // Pas de pop-up « hier » pendant la lecture.
         if (_isPlaying && reminder.skipsWhilePlaying) continue;
         final elapsed = now.difference(reminder.scheduledAt);
