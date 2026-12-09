@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../search/online_discovery_screen.dart';
 import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../../providers/audio_provider.dart';
@@ -56,6 +57,7 @@ class _LibraryChatScreenState extends ConsumerState<LibraryChatScreen> {
   bool _sending = false;
 
   static const _suggestions = [
+    'Des chansons d\'amour que je n\'ai pas',
     'Une playlist de 45 min pour un trajet sous la pluie',
     'Le morceau le plus triste que je n\'ai jamais écouté',
     'Qu\'est-ce que j\'écoutais l\'an dernier à cette période ?',
@@ -133,12 +135,14 @@ class _LibraryChatScreenState extends ConsumerState<LibraryChatScreen> {
             history: List.unmodifiable(_history),
             message: text,
           );
-      final selected = LibraryChatEngine.select(
-        tracks,
-        intent,
-        playCounts: counts,
-        log: log,
-      );
+      final selected = intent.onlineQuery != null
+          ? <Track>[]
+          : LibraryChatEngine.select(
+              tracks,
+              intent,
+              playCounts: counts,
+              log: log,
+            );
 
       _history
         ..add(ChatTurn('user', wrapped))
@@ -150,7 +154,9 @@ class _LibraryChatScreenState extends ConsumerState<LibraryChatScreen> {
             ? 'Voilà ce que j\'ai trouvé.'
             : 'Je n\'ai pas bien compris, tu peux reformuler ?';
       }
-      if (intent.wantsTracks && selected.isEmpty) {
+      if (intent.onlineQuery == null &&
+          intent.wantsTracks &&
+          selected.isEmpty) {
         final classified = tracks.where((t) => t.isClassified).length;
         reply += classified == 0
             ? '\n\nMais aucun de tes morceaux n\'est encore classé par '
@@ -335,6 +341,20 @@ class _LibraryChatScreenState extends ConsumerState<LibraryChatScreen> {
             if (m.tracks.isNotEmpty) ...[
               const SizedBox(height: AppTheme.spacingM),
               _TracksCard(tracks: m.tracks, intent: m.intent),
+            ],
+            if (m.intent?.onlineQuery != null) ...[
+              const SizedBox(height: AppTheme.spacingM),
+              FilledButton.icon(
+                icon: const Icon(Icons.travel_explore_rounded),
+                label: const Text('Voir les suggestions en ligne'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OnlineDiscoveryScreen(
+                        initialQuery: m.intent!.onlineQuery),
+                  ),
+                ),
+              ),
             ],
           ],
         ),

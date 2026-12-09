@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/search/online_discovery_screen.dart';
 import '../features/chat/library_chat_screen.dart';
 import '../features/journal/mood_journal_screen.dart';
 import '../models/mood_journal_entry.dart';
@@ -174,7 +175,18 @@ class DiscoverShortcuts extends StatelessWidget {
         AppTheme.spacingL,
         0,
       ),
-      child: Row(
+      child: Column(children: [
+       _ShortcutTile(
+        icon: Icons.travel_explore_rounded,
+        title: 'En ligne',
+        subtitle: 'Trouve de nouveaux morceaux',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const OnlineDiscoveryScreen()),
+        ),
+       ),
+       const SizedBox(height: AppTheme.spacingM),
+       Row(
         children: [
           Expanded(
             child: _ShortcutTile(
@@ -200,7 +212,8 @@ class DiscoverShortcuts extends StatelessWidget {
             ),
           ),
         ],
-      ),
+       ),
+      ]),
     );
   }
 }

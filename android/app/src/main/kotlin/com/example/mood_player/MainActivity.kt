@@ -531,6 +531,9 @@ class MainActivity : AudioServiceFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, filesChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "scanFile" -> android.media.MediaScannerConnection.scanFile(
+                        this, arrayOf(call.argument<String>("path")), null
+                    ) { _, _ -> runOnUiThread { result.success(null) } }
                     "renameAudio" -> handleRenameAudio(call.argument("uri"),
                         call.argument("displayName"), call.argument("title"),
                         call.argument("artist"), result)

@@ -45,6 +45,9 @@ class ChatIntent {
   final ChatAction action;
   final String? playlistName;
 
+  /// Demande de morceaux absents de la bibliothèque, à chercher en ligne.
+  final String? onlineQuery;
+
   /// JSON brut renvoyé par le modèle, renvoyé tel quel dans l'historique
   /// pour qu'il puisse affiner sa réponse (« et plus calme ? »).
   final String raw;
@@ -63,6 +66,7 @@ class ChatIntent {
     this.max,
     this.action = ChatAction.none,
     this.playlistName,
+    this.onlineQuery,
     this.raw = '',
   });
 
@@ -192,6 +196,7 @@ class ChatIntent {
         max: positiveInt(json['max']),
         action: action,
         playlistName: str(json['nom_playlist']),
+        onlineQuery: str(json['en_ligne']),
         raw: text,
       );
     } catch (_) {
@@ -524,8 +529,14 @@ class LibraryChatService {
         '\"recent\" | \"ancien\" | \"long\" | \"court\", '
         '\"minutes\": 45, \"max\": 20, '
         '\"action\": \"afficher\" | \"lire\" | \"playlist\" | \"aucune\", '
-        '\"nom_playlist\": \"nom\"}\n\n'
+        '\"nom_playlist\": \"nom\", '
+        '\"en_ligne\": \"description\"}\n\n'
         'Règles :\n'
+        '- Si l\'utilisateur veut des morceaux qu\'il n\'a PAS (nouveautés, '
+        'découvertes, « en ligne »), remplis \"en_ligne\" avec une '
+        'description complète de l\'envie (ambiance, situation, style), '
+        'même pour un affinage, mets action à \"aucune\" et propose '
+        'd\'ouvrir les suggestions. Sinon, omets ce champ.\n'
         '- Si l\'utilisateur veut des morceaux (une playlist, une '
         'suggestion, « trouve-moi… »), mets action à \"afficher\", ou '
         '\"lire\" s\'il veut les écouter tout de suite, ou \"playlist\" '

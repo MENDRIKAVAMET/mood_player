@@ -241,7 +241,8 @@ class GroqService {
   /// modèle, qui doit être un JSON (voir `LibraryChatService`).
   ///
   /// Lance les mêmes exceptions que la classification.
-  Future<String> chatCompletion(List<Map<String, String>> messages) async {
+  Future<String> chatCompletion(List<Map<String, String>> messages,
+      {int maxTokens = 700}) async {
     try {
       final response = await _dio.post(
         '/chat/completions',
@@ -249,7 +250,7 @@ class GroqService {
           'model': _model,
           'messages': messages,
           'temperature': 0.3,
-          'max_tokens': 700,
+          'max_tokens': maxTokens,
           'response_format': {'type': 'json_object'},
         },
         options: Options(receiveTimeout: const Duration(seconds: 40)),
