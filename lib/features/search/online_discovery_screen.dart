@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import '../../providers/audio_provider.dart';
-import '../../providers/playback_stats_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../providers/track_provider.dart';
 import '../../services/online_discovery_service.dart';
 import '../../theme/app_theme.dart';
@@ -78,7 +78,7 @@ class _State extends ConsumerState<OnlineDiscoveryScreen> {
 
     _search = _service
         .discover(query.trim(), ref.read(trackProvider).tracks,
-            ref.read(playbackStatsProvider))
+            ref.read(profileProvider).favoriteArtists)
         .listen(
           (item) => setState(() => _items.add(item)),
           onError: (_) => end('Recherche interrompue. Vérifie la connexion '

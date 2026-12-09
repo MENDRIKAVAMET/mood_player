@@ -32,22 +32,63 @@ class OnlineDiscoveryService {
   static bool _close(String a, String b) =>
       a.isNotEmpty && b.isNotEmpty && (a.contains(b) || b.contains(a));
 
-  /// Morceaux les plus écoutés / aimés des ambiances évoquées par la demande.
-  List<Track> _taste(String query, List<Track> library, Map<int, int> plays) {
+  /// Goûts pour une ambiance : morceaux aimés et morceaux de ses artistes
+  /// préférés (jamais le nombre d'écoutes).
+  static List<String> _taste(
+      String query, List<Track> library, List<String> artists) {
     final moods = MoodQueryParser.parse(query).weights.keys;
-    int score(Track t) => (plays[t.id] ?? 0) + (t.isLiked ? 3 : 0);
-    var pool = library.where((t) => moods.any(t.hasMood)).toList();
-    if (pool.isEmpty) pool = [...library];
-    pool.sort((a, b) => score(b).compareTo(score(a)));
-    return pool.take(20).toList();
+    final fav = artists.map(_norm).where((a) => a.isNotEmpty).toList();
+    bool favArtist(Track t) {
+      final n = _norm(t.artist);
+      return fav.any((a) => n.contains(a));
+    }
+
+    final liked = library.where((t) => t.isLiked || favArtist(t)).toList();
+    final inMood = liked.where((t) => moods.any(t.hasMood)).toList();
+    final pool = inMood.isNotEmpty ? inMood : liked;
+    pool.sort((a, b) => (b.isLiked ? 1 : 0).compareTo(a.isLiked ? 1 : 0));
+    return [
+      if (artists.isNotEmpty)
+        'Artistes préférés : ${artists.take(10).join(', ')}',
+      ...pool.take(20).map((t) => '${t.artist} - ${t.title}'),
+    ];
+  }
+
+  /// Tags de style Jamendo (en anglais) proches des goûts, pour une ambiance.
+  Future<List<String>> styleTags(String label, String moodTag,
+      List<Track> library, List<String> artists) async {
+    final taste = _taste(label, library, artists);
+    if (taste.isEmpty) return [moodTag];
+    try {
+      final raw = await _groq.chatCompletion([
+        {
+          'role': 'system',
+          'content': 'Tu choisis des tags de style pour chercher de la musique '
+              'libre sur Jamendo. Réponds en JSON : {"tags":["",""]}. 2 ou 3 '
+              'tags anglais d\'un seul mot (genre ou instrument : pop, '
+              'acoustic, piano, rnb, rock, electronic, chillout...) proches '
+              'des goûts donnés.'
+        },
+        {
+          'role': 'user',
+          'content': 'Ambiance : $moodTag\nGoûts :\n${taste.join('\n')}'
+        },
+      ], maxTokens: 1000);
+      final tags = [
+        for (final t in (jsonDecode(raw) as Map)['tags'] as List)
+          t.toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')
+      ].where((t) => t.isNotEmpty).take(3);
+      return [moodTag, ...tags];
+    } catch (_) {
+      return [moodTag];
+    }
   }
 
   Stream<OnlineSuggestion> discover(
-      String query, List<Track> library, Map<int, int> plays) async* {
+      String query, List<Track> library, List<String> artists) async* {
     final clean = query.length > 160 ? query.substring(0, 160) : query;
-    final taste = _taste(clean, library, plays)
-        .map((t) => '${t.artist} - ${t.title}')
-        .join('\n');
+    final lines = _taste(clean, library, artists);
+    final taste = lines.isEmpty ? '(inconnus)' : lines.join('\n');
     final raw = await _groq.chatCompletion([
       {
         'role': 'system',

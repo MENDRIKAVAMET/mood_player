@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import '../../providers/audio_provider.dart';
 import '../../providers/track_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../services/jamendo_service.dart';
+import '../../services/online_discovery_service.dart';
 import '../../theme/app_theme.dart';
 
 class JamendoScreen extends ConsumerStatefulWidget {
@@ -29,6 +31,7 @@ class _State extends ConsumerState<JamendoScreen> {
   String _query = '';
   bool _tag = false;
   bool _hasMore = false;
+  bool _notice = false;
   bool _loading = false;
   int _request = 0;
 
@@ -53,7 +56,7 @@ class _State extends ConsumerState<JamendoScreen> {
     final request = ++_request;
     setState(() => _loading = true);
     var items = <JamendoTrack>[];
-    var message = 'Aucun résultat';
+    var message = 'Aucun résultat. Jamendo ne contient que des artistes indépendants.';
     try {
       items = await _service.search(_query,
           tag: _tag, offset: more ? _items.length : 0);
@@ -64,9 +67,32 @@ class _State extends ConsumerState<JamendoScreen> {
     setState(() {
       _items = more ? [..._items, ...items] : items;
       _hasMore = items.length == 25;
+      if (!more) _notice = !tag && _noArtistMatch(items);
       _message = message;
       _loading = false;
     });
+  }
+
+  /// Ambiance : tags de style choisis d'après les morceaux aimés et les
+  /// artistes préférés (jamais les plus écoutés).
+  Future<void> _moodSearch(String label, String moodTag) async {
+    setState(() => _loading = true);
+    final tags = await OnlineDiscoveryService(ref.read(groqServiceProvider))
+        .styleTags(label, moodTag, ref.read(trackProvider).tracks,
+            ref.read(profileProvider).favoriteArtists);
+    await _search(tags.join('+'), tag: true);
+  }
+
+  /// Vrai si aucun résultat n'est de l'artiste cherché (Jamendo ne contient
+  /// pas les artistes connus) : on prévient pour éviter la confusion.
+  bool _noArtistMatch(List<JamendoTrack> items) {
+    final words = _query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.length >= 3);
+    return items.isNotEmpty &&
+        !items.any((t) =>
+            words.any((w) => t.artist.toLowerCase().contains(w)));
   }
 
   Future<void> _toggle(String url) async {
@@ -127,9 +153,20 @@ class _State extends ConsumerState<JamendoScreen> {
               for (final m in _moods.entries)
                 ActionChip(
                     label: Text(m.key),
-                    onPressed: () => _search(m.value, tag: true)),
+                    onPressed: () => _moodSearch(m.key, m.value)),
             ]),
             if (_loading) const LinearProgressIndicator(),
+            if (_notice && _items.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.all(AppTheme.spacingM),
+                child: Text(
+                  'Jamendo est un catalogue d’artistes indépendants : les '
+                  'artistes connus n’y sont pas. Ces titres viennent d’autres '
+                  'artistes dont le titre ou les tags correspondent.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textTertiary, fontSize: 12),
+                ),
+              ),
             Expanded(
               child: _items.isEmpty
                   ? Center(child: Text(_message))
