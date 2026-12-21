@@ -116,8 +116,25 @@ class _ListenReminderHostState extends ConsumerState<ListenReminderHost>
     // `pendingReminders` écarte déjà « hier » tant qu'une musique est en
     // lecture : aucun pop-up pendant l'écoute.
     final now = DateTime.now();
-    final pending = notifier.pendingReminders(now);
+    var pending = notifier.pendingReminders(now);
     if (pending.isEmpty) return;
+
+    // Un rappel dont la notification est déjà dans la barre d'état a été
+    // présenté à l'utilisateur : on le marque comme vu, sans pop-up en
+    // double. (À faire AVANT d'annuler les notifications ci-dessous.)
+    final inTray = <ListenReminder>[];
+    for (final r in pending) {
+      if (!now.isBefore(r.scheduledAt) &&
+          await ReminderNotificationService.isShowing(r.notificationId)) {
+        inTray.add(r);
+      }
+    }
+    if (!mounted) return;
+    if (inTray.isNotEmpty) {
+      await notifier.markShown(inTray);
+      pending = pending.where((r) => !inTray.contains(r)).toList();
+      if (pending.isEmpty) return;
+    }
 
     for (final r in pending) {
       unawaited(ReminderNotificationService.cancel(r.notificationId)
@@ -128,11 +145,17 @@ class _ListenReminderHostState extends ConsumerState<ListenReminderHost>
     if (due.isEmpty) return;
 
     final library = ref.read(trackProvider).tracks;
+    // Un seul morceau proposé : le premier rappel dû dont le morceau existe
+    // encore dans la bibliothèque.
     final items = <(ListenReminder, Track)>[];
-    final seen = <int>{};
-    for (final r in due) {
+    final sorted = [...due]
+      ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
+    for (final r in sorted) {
       final track = library.where((t) => t.id == r.event.trackId).firstOrNull;
-      if (track != null && seen.add(track.id)) items.add((r, track));
+      if (track != null) {
+        items.add((r, track));
+        break;
+      }
     }
 
     // Marqués comme présentés dans tous les cas : un rappel dont le
@@ -145,7 +168,7 @@ class _ListenReminderHostState extends ConsumerState<ListenReminderHost>
       final picked = await Navigator.of(context).push<Track>(
         PageRouteBuilder<Track>(
           pageBuilder: (_, _, _) =>
-              ListenReminderScreen(items: items.take(5).toList()),
+              ListenReminderScreen(items: items),
           transitionsBuilder: (_, a, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
             child: child,

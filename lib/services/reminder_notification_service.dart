@@ -190,6 +190,21 @@ class ReminderNotificationService {
     }
   }
 
+  /// La notification [notificationId] est-elle actuellement affichée dans
+  /// la barre d'état ? (Android seulement ; faux si on ne peut pas savoir.)
+  static Future<bool> isShowing(int notificationId) async {
+    try {
+      await init();
+      final active = await _plugin
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.getActiveNotifications();
+      return active?.any((n) => n.id == notificationId) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> cancel(int notificationId) async {
     await init();
     await _plugin.cancel(notificationId);

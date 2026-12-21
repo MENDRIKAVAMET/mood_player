@@ -281,9 +281,10 @@ class ListenHistoryNotifier extends StateNotifier<ListenHistoryState> {
     }
   }
 
-  // Un seul rappel par jour et par type (hier, semaine, mois...) : celui de la
-  // première écoute de la journée concernée. Sans ça, chaque écoute d'un même
-  // morceau finit par déclencher sa propre notification un mois plus tard.
+  // UN SEUL rappel par jour, tous types confondus (hier, semaine, mois,
+  // six mois, un an). Les plus anciens passent en priorité : un an > six mois
+  // > un mois > une semaine > hier. À type égal, c'est celui dont l'heure
+  // tombe en premier, puis la plus ancienne écoute.
   List<ListenEvent>? _winnersFor;
   Set<String> _winnerKeys = {};
   Set<int> _winnerIds = {};
@@ -295,13 +296,14 @@ class ListenHistoryNotifier extends StateNotifier<ListenHistoryState> {
         for (final k in ReminderKind.values) {
           final c = ListenReminder(e, k);
           final s = c.scheduledAt;
-          final day = '${k.name}:${s.year}-${s.month}-${s.day}';
+          final day = '${s.year}-${s.month}-${s.day}';
           final cur = best[day];
-          if (cur == null ||
-              s.isBefore(cur.scheduledAt) ||
-              (s == cur.scheduledAt && e.id < cur.event.id)) {
-            best[day] = c;
-          }
+          final better = cur == null ||
+              k.index > cur.kind.index ||
+              (k == cur.kind &&
+                  (s.isBefore(cur.scheduledAt) ||
+                      (s == cur.scheduledAt && e.id < cur.event.id)));
+          if (better) best[day] = c;
         }
       }
       _winnerKeys = {for (final c in best.values) c.key};
