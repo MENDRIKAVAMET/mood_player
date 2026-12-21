@@ -448,10 +448,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                 ),
                               ),
 
-                            // Marge basse pour le mini-lecteur et la barre
-                            // d'onglets.
+                            // Petite marge basse (le mini-lecteur est sous
+                            // la liste, il ne la recouvre plus).
                             const SliverToBoxAdapter(
-                              child: SizedBox(height: 120),
+                              child: SizedBox(height: 24),
                             ),
                           ],
                         ),
@@ -460,7 +460,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     LocateTrackButton(
                       locator: _locator,
                       tracks: visible,
-                      bottom: 100,
+                      bottom: 16,
                     ),
                   ],
                 ),
@@ -1082,9 +1082,7 @@ class _PinnedBarDelegate extends SliverPersistentHeaderDelegate {
   ) {
     return Container(
       decoration: BoxDecoration(
-        color: overlapsContent
-            ? AppTheme.backgroundPrimary.withValues(alpha: 0.97)
-            : Colors.transparent,
+        color: overlapsContent ? AppTheme.backgroundPrimary : Colors.transparent,
         border: Border(
           bottom: BorderSide(
             color: overlapsContent ? AppTheme.divider : Colors.transparent,

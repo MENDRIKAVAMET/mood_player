@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../../widgets/glass_blur.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -207,57 +206,58 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
       },
       child: Scaffold(
       backgroundColor: AppTheme.backgroundPrimary,
-      body: Stack(
+      // Le mini-lecteur est posé SOUS les onglets (Column) et non par-dessus :
+      // les listes s'arrêtent à son bord, rien ne défile derrière lui. Plus
+      // de flou ni d'ombre à recalculer à chaque image.
+      body: Column(
         children: [
-          // TickerMode coupé sur les onglets cachés : ils restent vivants
-          // (position de scroll conservée) mais n'animent plus rien, et
-          // Riverpod met en pause leurs écoutes de providers : un scan ou une
-          // classification ne reconstruit plus 4 écrans à la fois.
-          IndexedStack(
-            index: _index,
-            children: [
-              for (var i = 0; i < _screens.length; i++)
-                TickerMode(
-                  enabled: i == _index,
-                  child: _visited.contains(i)
-                      ? _screens[i]
-                      : const SizedBox.shrink(),
-                ),
-            ],
-          ),
-
-          // Pop-up « tu écoutais ça à cette heure » (invisible sinon).
-          const ListenReminderHost(),
-
-          // Mini-lecteur posé juste au-dessus de la barre d'onglets, quel
-          // que soit l'onglet affiché.
-          if (mediaItem != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: MiniPlayer(currentTrack: _mediaItemToTrack(mediaItem)),
-            ),
-        ],
-      ),
-      // Barre translucide posée sur un léger voile de marque plutôt qu'un
-      // aplat opaque : le dégradé de l'écran continue derrière elle.
-      bottomNavigationBar: GlassBlur(
-        child: Container(
-        decoration: BoxDecoration(
-          // Suit la couleur principale choisie (et plus un violet figé).
-          // Thème Verre : voile blanc translucide + liseré lumineux.
-          color: AppTheme.glass ? Colors.white.withValues(alpha: 0.10) : null,
-          gradient: AppTheme.glass
-              ? null
-              : LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    AppTheme.brandBottom.withValues(alpha: 0.0),
-                    AppTheme.brandBottom.withValues(alpha: 0.22),
+          Expanded(
+            child: Stack(
+              children: [
+                // TickerMode coupé sur les onglets cachés : ils restent vivants
+                // (position de scroll conservée) mais n'animent plus rien, et
+                // Riverpod met en pause leurs écoutes de providers : un scan ou une
+                // classification ne reconstruit plus 4 écrans à la fois.
+                IndexedStack(
+                  index: _index,
+                  children: [
+                    for (var i = 0; i < _screens.length; i++)
+                      TickerMode(
+                        enabled: i == _index,
+                        child: _visited.contains(i)
+                            ? _screens[i]
+                            : const SizedBox.shrink(),
+                      ),
                   ],
                 ),
+
+                // Pop-up « tu écoutais ça à cette heure » (invisible sinon).
+                const ListenReminderHost(),
+              ],
+            ),
+          ),
+
+          // Mini-lecteur juste au-dessus de la barre d'onglets, quel que
+          // soit l'onglet affiché.
+          if (mediaItem != null)
+            MiniPlayer(currentTrack: _mediaItemToTrack(mediaItem)),
+        ],
+      ),
+      // Barre pleine (rien ne défile derrière) : même couleur de fond avec un
+      // léger dégradé de la couleur de marque, sans flou.
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              AppTheme.backgroundPrimary,
+              Color.alphaBlend(
+                AppTheme.brandBottom.withValues(alpha: 0.22),
+                AppTheme.backgroundPrimary,
+              ),
+            ],
+          ),
           border: Border(
             top: BorderSide(
               color: AppTheme.glass
@@ -320,7 +320,6 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
             ),
           ],
         ),
-      ),
       ),
       ),
     );

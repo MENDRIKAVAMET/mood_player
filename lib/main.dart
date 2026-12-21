@@ -12,7 +12,6 @@ import 'services/storage_service.dart';
 import 'services/ui_gate.dart';
 import 'services/theme_service.dart';
 import 'theme/app_theme.dart';
-import 'widgets/lock_screen_host.dart';
 import 'widgets/startup_gate.dart';
 import 'widgets/update_gate.dart';
 
@@ -253,8 +252,7 @@ class _MyAppState extends ConsumerState<MyApp> {
                 mq.textScaler.scale(1.0) * AppTheme.textSize.scale,
               ),
             ),
-            // L'écran verrouillé se dessine par-dessus toute l'app.
-            child: LockScreenHost(child: child ?? const SizedBox.shrink()),
+            child: child ?? const SizedBox.shrink(),
           ),
         );
       },

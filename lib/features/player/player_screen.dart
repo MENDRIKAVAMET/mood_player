@@ -293,6 +293,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
+  StreamSubscription<dynamic>? _repeatSub;
+  StreamSubscription<dynamic>? _shuffleSub;
+
   @override
   void initState() {
     super.initState();
@@ -300,18 +303,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _scheduleHide();
     // Listen to repeat and shuffle mode changes
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // L'écran a pu être fermé avant ce premier frame : ne rien écouter.
+      if (!mounted) return;
       final audioHandlerAsync = ref.read(audioHandlerProvider);
       audioHandlerAsync.whenData((handler) {
         _repeatMode = handler.repeatMode;
         _shuffleMode = handler.shuffleMode;
-        handler.repeatModeStream.listen((mode) {
+        _repeatSub = handler.repeatModeStream.listen((mode) {
           if (mounted) {
             setState(() {
               _repeatMode = mode;
             });
           }
         });
-        handler.shuffleModeStream.listen((shuffle) {
+        _shuffleSub = handler.shuffleModeStream.listen((shuffle) {
           if (mounted) {
             setState(() {
               _shuffleMode = shuffle;
@@ -324,6 +329,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   @override
   void dispose() {
+    // Le handler audio est un singleton : sans annulation, chaque ouverture
+    // du lecteur laissait un écouteur qui retenait l'écran en mémoire.
+    _repeatSub?.cancel();
+    _shuffleSub?.cancel();
     _hideTimer?.cancel();
     _transitionController.dispose();
     super.dispose();

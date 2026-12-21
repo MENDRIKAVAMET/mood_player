@@ -49,7 +49,7 @@ class MoodsScreen extends ConsumerWidget {
               Expanded(
                 child: ListView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 120),
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
               // Progression directement sur cet onglet (plus de simple
               // SnackBar) : la même bannière que dans la Bibliothèque.

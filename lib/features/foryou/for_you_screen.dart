@@ -103,7 +103,7 @@ class ForYouScreen extends ConsumerWidget {
                       'lecteur pour en ajouter.',
                 ),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 120)),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
                 ),
               ),

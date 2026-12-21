@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'glass_blur.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/app_theme.dart';
@@ -59,15 +58,13 @@ class MiniPlayer extends ConsumerWidget {
           horizontal: AppTheme.spacingM,
           vertical: AppTheme.spacingS,
         ),
-        // Thème Verre : le contenu qui défile derrière est flouté.
-        child: GlassBlur(
-        borderRadius: BorderRadius.circular(AppTheme.radiusXL),
+        // Posé SOUS la liste (pas par-dessus) : rien ne défile derrière, donc
+        // ni flou ni ombre à calculer. Fond plein avec un léger dégradé.
         child: Container(
         height: 68,
         decoration: BoxDecoration(
-          // Base OPAQUE sous le dégradé translucide : rien du contenu
-          // défilant ne doit transparaître à travers le mini-lecteur.
-          // (Thème Verre : la base est translucide, le flou fait le reste.)
+          // Base opaque sous le dégradé : même couleur de fond, mais pas
+          // d'aplat uni.
           color: AppTheme.backgroundSecondary,
           gradient: AppTheme.auroraGradient(tint: moodColors.primary),
           borderRadius: BorderRadius.circular(AppTheme.radiusXL),
@@ -75,18 +72,6 @@ class MiniPlayer extends ConsumerWidget {
             color: moodColors.primary.withValues(alpha: 0.38),
             width: 1,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.38),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-            BoxShadow(
-              color: moodColors.primary.withValues(alpha: 0.26),
-              blurRadius: 30,
-              spreadRadius: -6,
-            ),
-          ],
         ),
         child: Column(
           children: [
@@ -224,7 +209,6 @@ class MiniPlayer extends ConsumerWidget {
             ),
           ],
         ),
-      ),
       ),
       ),
     );
