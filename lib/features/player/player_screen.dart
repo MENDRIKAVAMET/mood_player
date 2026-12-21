@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show VelocityTracker;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,6 +88,71 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   Animation<Offset>? _offsetAnimation;
   bool _isAnimatingTransition = false;
 
+  /// Vitesse du doigt : un geste court mais rapide (« flick ») valide le
+  /// swipe même sans atteindre la distance minimale.
+  VelocityTracker? _velocity;
+  static const double _flingVelocity = 700.0;
+
+  /// Pendant un glissement vertical, la page du morceau suivant/précédent
+  /// est dessinée juste derrière le bord et suit le doigt : on la voit
+  /// arriver, au lieu de ne la voir qu'après avoir relâché.
+  bool _neighborActive = false;
+  bool _hasNext = false;
+  bool _hasPrev = false;
+  Track? _nextTrack;
+  Track? _prevTrack;
+  String _nextTitle = '';
+  String _nextArtist = '';
+  String _prevTitle = '';
+  String _prevArtist = '';
+
+  /// Après un swipe validé, on affiche tout de suite le nouveau morceau ;
+  /// on ignore la synchro avec le service audio tant qu'il n'a pas rattrapé
+  /// ce morceau (sinon l'ancien reviendrait une fraction de seconde).
+  String? _expectedTrackId;
+  Timer? _expectedTimer;
+
+  void _expectTrack(String id) {
+    _expectedTrackId = id;
+    _expectedTimer?.cancel();
+    _expectedTimer = Timer(const Duration(seconds: 2), () {
+      _expectedTrackId = null;
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// Reproduit la logique de `skipToNext/skipToPrevious` du service audio
+  /// pour savoir quels morceaux sont voisins (et s'il y en a).
+  void _resolveNeighbors() {
+    _hasNext = _hasPrev = false;
+    _nextTrack = _prevTrack = null;
+    final handler = ref.read(audioHandlerProvider).valueOrNull;
+    if (handler == null) return;
+    final queue = handler.fullQueue;
+    if (queue.isEmpty) return;
+    final idx = queue.indexWhere((i) => i.id == handler.mediaItem.value?.id);
+    final wrap = handler.repeatMode == PlayerRepeatMode.all;
+    var n = idx + 1;
+    if (n >= queue.length) n = wrap ? 0 : -1;
+    var p = idx - 1;
+    if (p < 0) p = wrap ? queue.length - 1 : -1;
+    final tracks = ref.read(trackProvider).tracks;
+    Track? find(String id) =>
+        tracks.where((t) => t.id.toString() == id).firstOrNull;
+    if (n >= 0) {
+      _hasNext = true;
+      _nextTrack = find(queue[n].id);
+      _nextTitle = queue[n].title;
+      _nextArtist = queue[n].artist ?? '';
+    }
+    if (p >= 0) {
+      _hasPrev = true;
+      _prevTrack = find(queue[p].id);
+      _prevTitle = queue[p].title;
+      _prevArtist = queue[p].artist ?? '';
+    }
+  }
+
   /// Contrôle l'affichage des boutons/barre de progression par-dessus la
   /// pochette plein écran : visible à l'ouverture, se cache tout seul
   /// après [_hideDelay] (5 s) d'inactivité, et un tap sur l'écran bascule l'état
@@ -120,11 +186,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _swipeAxis = null;
     _swipeDelta = Offset.zero;
     _swipeBase = Offset.zero;
+    _velocity = VelocityTracker.withKind(e.kind)
+      ..addPosition(e.timeStamp, e.position);
   }
 
   void _onPointerMove(PointerMoveEvent e) {
     if (e.pointer != _swipePointer || _swipeIgnored) return;
     _swipeDelta += e.delta;
+    _velocity?.addPosition(e.timeStamp, e.position);
 
     // Verrouille l'axe dès que le doigt a assez bougé : le contenu ne suit
     // plus que horizontalement OU verticalement (pas de diagonale bancale).
@@ -134,13 +203,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           ? Axis.horizontal
           : Axis.vertical;
       _swipeBase = _swipeDelta; // évite un saut de 18px au démarrage
+      if (_swipeAxis == Axis.vertical) {
+        _resolveNeighbors();
+        _neighborActive = true;
+      }
     }
 
     final moved = _swipeDelta - _swipeBase;
     setState(() {
-      _contentOffset = _swipeAxis == Axis.horizontal
-          ? Offset(moved.dx, 0)
-          : Offset(0, moved.dy);
+      if (_swipeAxis == Axis.horizontal) {
+        _contentOffset = Offset(moved.dx, 0);
+      } else {
+        // Pas de morceau dans cette direction (début/fin de file) : la page
+        // résiste au doigt au lieu de partir.
+        final hasTarget = moved.dy < 0 ? _hasNext : _hasPrev;
+        _contentOffset = Offset(0, hasTarget ? moved.dy : moved.dy * 0.3);
+      }
     });
   }
 
@@ -148,9 +226,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     if (e.pointer != _swipePointer) return;
     final axis = _swipeAxis;
     final swiping = axis != null && !_swipeIgnored;
+    final velocity = _velocity?.getVelocity().pixelsPerSecond ?? Offset.zero;
     _swipePointer = null;
     _swipeAxis = null;
-    if (swiping) _finishSwipe(axis);
+    _velocity = null;
+    if (swiping) _finishSwipe(axis, velocity);
   }
 
   void _onPointerCancel(PointerCancelEvent e) {
@@ -158,16 +238,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final swiping = _swipeAxis != null && !_swipeIgnored;
     _swipePointer = null;
     _swipeAxis = null;
+    _velocity = null;
     if (swiping) _snapContentBack();
   }
 
-  void _finishSwipe(Axis axis) {
+  void _finishSwipe(Axis axis, Offset velocity) {
     if (_isAnimatingTransition) return;
     final size = MediaQuery.of(context).size;
 
     if (axis == Axis.horizontal) {
       final dx = _contentOffset.dx;
-      if (dx.abs() < _swipeThreshold) {
+      final fling = velocity.dx.abs() > _flingVelocity &&
+          dx.abs() > 12 &&
+          (velocity.dx < 0) == (dx < 0);
+      if (dx.abs() < _swipeThreshold && !fling) {
         _snapContentBack();
         return;
       }
@@ -189,19 +273,64 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       }
     } else {
       final dy = _contentOffset.dy;
-      if (dy.abs() < _swipeThreshold) {
+      final goingNext = dy < 0;
+      final hasTarget = goingNext ? _hasNext : _hasPrev;
+      final fling = velocity.dy.abs() > _flingVelocity &&
+          dy.abs() > 12 &&
+          (velocity.dy < 0) == goingNext;
+      if (!hasTarget || (dy.abs() < _swipeThreshold && !fling)) {
         _snapContentBack();
         return;
       }
       // Swipe haut -> morceau suivant, swipe bas -> précédent.
-      _slideToTrack(goingNext: dy < 0, size: size);
+      final target = goingNext ? _nextTrack : _prevTrack;
+      if (target != null) {
+        _commitToNeighbor(goingNext: goingNext, target: target, size: size);
+      } else {
+        // Morceau voisin hors bibliothèque (pas de page à afficher) :
+        // ancienne animation, sortie puis entrée.
+        _neighborActive = false;
+        _slideToTrack(goingNext: goingNext, size: size);
+      }
+    }
+  }
+
+  /// Termine le glissement : la page courante finit de sortir pendant que la
+  /// voisine (déjà visible sous le doigt) finit d'arriver, puis on change
+  /// vraiment de morceau sans deuxième animation.
+  Future<void> _commitToNeighbor({
+    required bool goingNext,
+    required Track target,
+    required Size size,
+  }) async {
+    await _runOffsetAnimation(
+      target: Offset(0, goingNext ? -size.height : size.height),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+    _expectTrack(target.id.toString());
+    setState(() {
+      _displayTrack = target;
+      _contentOffset = Offset.zero;
+      _neighborActive = false;
+    });
+    if (goingNext) {
+      _skipToNext();
+    } else {
+      _skipToPrevious();
     }
   }
 
   /// Eases the dragged content back to its resting position - used when a
   /// drag didn't cross the swipe threshold.
   void _snapContentBack() {
-    _runOffsetAnimation(target: Offset.zero, curve: Curves.easeOutCubic);
+    _runOffsetAnimation(
+      target: Offset.zero,
+      curve: Curves.easeOutCubic,
+      onComplete: () {
+        if (mounted) setState(() => _neighborActive = false);
+      },
+    );
   }
 
   void _resetContentOffset() {
@@ -331,6 +460,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void dispose() {
     // Le handler audio est un singleton : sans annulation, chaque ouverture
     // du lecteur laissait un écouteur qui retenait l'écran en mémoire.
+    _expectedTimer?.cancel();
     _repeatSub?.cancel();
     _shuffleSub?.cancel();
     _hideTimer?.cancel();
@@ -428,7 +558,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     // its mood/confidence being edited from the sheet below.
     final knownTracks = ref.watch(trackProvider.select((s) => s.tracks));
     final currentMediaItem = ref.watch(currentTrackProvider).valueOrNull;
-    if (currentMediaItem != null && currentMediaItem.id != _displayTrack.id.toString()) {
+    if (_expectedTrackId != null && currentMediaItem?.id == _expectedTrackId) {
+      _expectedTrackId = null;
+      _expectedTimer?.cancel();
+    }
+    if (_expectedTrackId == null &&
+        currentMediaItem != null &&
+        currentMediaItem.id != _displayTrack.id.toString()) {
       final matched = knownTracks.where((t) => t.id.toString() == currentMediaItem.id);
       if (matched.isNotEmpty) {
         _displayTrack = matched.first;
@@ -438,6 +574,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final moodColors = MoodColors.forMood(_displayTrack.mood);
     final isPlaying = ref.watch(isPlayingProvider);
     final duration = ref.watch(durationProvider).valueOrNull ?? Duration.zero;
+
+    // Page du morceau voisin, collée au bord de la page qui glisse.
+    Widget? neighborPage;
+    final dyOffset = _contentOffset.dy;
+    if (_neighborActive && dyOffset != 0) {
+      final goingNext = dyOffset < 0;
+      if (goingNext ? _hasNext : _hasPrev) {
+        final h = MediaQuery.of(context).size.height;
+        neighborPage = Transform.translate(
+          offset: Offset(0, (goingNext ? h : -h) + dyOffset),
+          child: _buildNeighborPage(
+            goingNext ? _nextTrack : _prevTrack,
+            goingNext ? _nextTitle : _prevTitle,
+            goingNext ? _nextArtist : _prevArtist,
+          ),
+        );
+      }
+    }
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -454,7 +608,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         behavior: HitTestBehavior.opaque,
         onTap: _toggleControls,
         child: ClipRect(
-          child: Transform.translate(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Transform.translate(
             offset: _contentOffset,
             child: Stack(
               fit: StackFit.expand,
@@ -544,6 +701,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               ],
             ),
           ),
+              if (neighborPage != null) neighborPage,
+            ],
+          ),
         ),
       ),
       ),
@@ -554,6 +714,84 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   /// droite) qui s'efface avec les contrôles, puis le titre et l'artiste,
   /// toujours affichés. Les boutons gardent leur place une fois masqués,
   /// donc le texte ne bouge jamais.
+  /// Version légère de la page d'un morceau (pochette, voile, titre,
+  /// artiste), affichée sous le doigt pendant un glissement vertical. Les
+  /// boutons et la barre de progression apparaissent une fois le morceau
+  /// réellement changé.
+  Widget _buildNeighborPage(Track? track, String title, String artist) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (track != null)
+          TrackArtworkFitBlur(track: track)
+        else
+          const ColoredBox(color: Colors.black),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.fromRGBO(0, 0, 0, 0.65),
+                Color.fromRGBO(0, 0, 0, 0.05),
+                Color.fromRGBO(0, 0, 0, 0.05),
+                Color.fromRGBO(0, 0, 0, 0.8),
+              ],
+              stops: [0, 0.28, 0.5, 1],
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTheme.spacingM,
+              AppTheme.spacingS,
+              AppTheme.spacingM,
+              AppTheme.spacingS,
+            ),
+            child: Column(
+              children: [
+                // Même hauteur que la rangée de boutons de la vraie page.
+                const SizedBox(height: 44),
+                const SizedBox(height: AppTheme.spacingS),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppTheme.spacingM),
+                  child: Column(
+                    children: [
+                      Text(
+                        title,
+                        style: AppTheme.headlineLarge.copyWith(
+                          fontSize: 22,
+                          height: 1.2,
+                          color: AppTheme.textPrimary,
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: AppTheme.spacingXS),
+                      Text(
+                        artist,
+                        style: AppTheme.bodyLarge.copyWith(
+                          color: AppTheme.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTopBar(MoodColors moodColors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
